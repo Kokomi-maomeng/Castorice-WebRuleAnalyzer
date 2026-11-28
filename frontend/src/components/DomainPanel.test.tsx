@@ -103,7 +103,11 @@ describe("观察域名面板", () => {
   it("点整行打开关联请求，勾选和复制各自独立", () => {
     const { onRequests } = renderPanel(["cdn.thirdparty.com"]);
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Document · Fetch"));
+    const openRequests = screen.getByRole("button", {
+      name: "app.example.com",
+    });
+    expect(openRequests).toHaveAccessibleDescription(/Document · Fetch/);
+    fireEvent.click(openRequests);
     expect(onRequests).toHaveBeenCalledWith("app.example.com");
     fireEvent.click(
       screen.getByRole("checkbox", { name: "选择 app.example.com" }),

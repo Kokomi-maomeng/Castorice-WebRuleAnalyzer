@@ -291,22 +291,21 @@ export default function DomainPanel(p: Props) {
                   "&:hover, &:focus-within": { bgcolor: "action.hover" },
                 }}
               >
-                <ButtonBase
-                  className="domain-request"
-                  aria-labelledby={`${rowID}-${d.hostname}`}
-                  aria-describedby={`${rowID}-detail-${d.hostname}`}
-                  onClick={(e) => {
-                    e.currentTarget.focus({ preventScroll: true });
-                    if (e.ctrlKey || e.metaKey || e.shiftKey) {
-                      if (exportable) select(d.hostname, e.shiftKey);
-                      return;
-                    }
-                    p.onRequests(d.hostname);
-                  }}
-                >
-                  <span className="domain-name" id={`${rowID}-${d.hostname}`}>
-                    {d.hostname}
-                  </span>
+                <Box className="domain-entry">
+                  <ButtonBase
+                    className="domain-request"
+                    aria-describedby={`${rowID}-detail-${d.hostname}`}
+                    onClick={(e) => {
+                      e.currentTarget.focus({ preventScroll: true });
+                      if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                        if (exportable) select(d.hostname, e.shiftKey);
+                        return;
+                      }
+                      p.onRequests(d.hostname);
+                    }}
+                  >
+                    <span className="domain-name">{d.hostname}</span>
+                  </ButtonBase>
                   <span
                     className="domain-details"
                     id={`${rowID}-detail-${d.hostname}`}
@@ -348,7 +347,7 @@ export default function DomainPanel(p: Props) {
                       {d.resource_types.join(" · ")}
                     </Typography>
                   </span>
-                </ButtonBase>
+                </Box>
                 <Box className="domain-select">
                   <Checkbox
                     className="domain-row-action"
