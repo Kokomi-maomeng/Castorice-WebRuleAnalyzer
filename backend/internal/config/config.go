@@ -19,6 +19,9 @@ func Validate(s model.Settings) error {
 	if s.ExportFormat != "clash" && s.ExportFormat != "provider" && s.ExportFormat != "singbox" {
 		return &Error{"未知导出格式"}
 	}
+	if s.TaskEventLimit < 0 || s.TaskEventLimit > 100000 {
+		return &Error{"每个新任务的日志保留量须为 0–100000 条，0 表示全部保留"}
+	}
 	return exporter.ValidatePolicy(s.Policy)
 }
 

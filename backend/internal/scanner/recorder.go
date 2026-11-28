@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net/url"
 	"sort"
@@ -39,12 +40,14 @@ type runtimeTask struct {
 	pageLimit         bool
 	pageRequest       network.RequestID
 	pageLoader        cdp.LoaderID
-	pageURL           string
+	pageURL           observedPage
 	pageVersion       uint64
-	pageRoute         string
+	pageRoute         observedPage
 	pageResult        string
+	pagesByKey        map[[sha256.Size]byte]int
 	pageFailureFor    func(string) *model.Diagnostic
 	recordingFinished bool
+	statusUntilSaved  string
 	cancel            func()
 	done              chan struct{}
 	flushMu           sync.Mutex
@@ -52,7 +55,17 @@ type runtimeTask struct {
 }
 
 func newRuntime(task model.ScanTask) *runtimeTask {
-	return &runtimeTask{task: task, requests: map[string]model.NetworkRequest{}, domains: map[string]model.DomainRecord{}, active: map[network.RequestID]string{}, starts: map[string]float64{}, dirtyRequests: map[string]bool{}, dirtyDomains: map[string]bool{}, events: []model.Event{}, pendingEvents: []model.Event{}, lastRequest: time.Now(), done: make(chan struct{})}
+	return &runtimeTask{task: task, requests: map[string]model.NetworkRequest{}, domains: map[string]model.DomainRecord{}, active: map[network.RequestID]string{}, starts: map[string]float64{}, dirtyRequests: map[string]bool{}, dirtyDomains: map[string]bool{}, events: []model.Event{}, pendingEvents: []model.Event{}, lastRequest: time.Now(), done: make(chan struct{}), pagesByKey: make(map[[sha256.Size]byte]int)}
+}
+
+// The display URL goes to history. The navigation key exists only in memory.
+type observedPage struct {
+	display string
+	key     [sha256.Size]byte
+}
+
+func observePage(raw string) observedPage {
+	return observedPage{display: security.RedactPageURL(raw), key: sha256.Sum256([]byte(raw))}
 }
 
 func (r *runtimeTask) log(level, kind, message string) {
@@ -74,7 +87,13 @@ func (r *runtimeTask) snapshot() model.ScanTask {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.task.Summary = r.summaryLocked()
-	return cloneTask(r.task)
+	task := cloneTask(r.task)
+	if r.statusUntilSaved != "" {
+		task.Status = r.statusUntilSaved
+		task.EndReason = ""
+		task.EndedAt = nil
+	}
+	return task
 }
 
 func (r *runtimeTask) summaryLocked() *model.RequestSummary {
@@ -94,16 +113,7 @@ func (r *runtimeTask) summaryLocked() *model.RequestSummary {
 		}
 	}
 	for _, page := range r.task.Pages {
-		switch page.Status {
-		case "visited":
-			s.VisitedPages++
-		case "failed":
-			s.FailedPages++
-		case "blocked":
-			s.BlockedPages++
-		case "queued", "pending", "visiting", "interrupted":
-			s.PendingPages++
-		}
+		s.AddPage(page.Status)
 	}
 	return s
 }

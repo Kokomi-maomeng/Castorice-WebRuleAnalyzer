@@ -2,6 +2,7 @@
   width: calc(var(--app-viewport-width, 100vw) - 32px);
   height: min(940px, calc(var(--app-viewport-height, 100dvh) - 32px));
   max-height: calc(var(--app-viewport-height, 100dvh) - 32px);
+  margin: 16px;
 }
 
 .export-dialog .export-settings-collapse {
@@ -108,6 +109,7 @@
     width: calc(var(--app-viewport-width, 100vw) - 12px);
     height: calc(var(--app-viewport-height, 100dvh) - 12px);
     max-height: calc(var(--app-viewport-height, 100dvh) - 12px);
+    margin: 6px;
   }
 }
 

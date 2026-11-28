@@ -28,13 +28,14 @@ var ErrBusy = errors.New("已有扫描正在运行，请先停止或等待完成
 var ErrRecordingInactive = errors.New("只能在自行交互期间暂停或继续记录")
 
 type Manager struct {
-	mu     sync.Mutex
-	store  *storage.Store
-	rules  *rules.Manager
-	engine Engine
-	active *runtimeTask
-	root   context.Context
-	cancel context.CancelFunc
+	mu          sync.Mutex
+	store       *storage.Store
+	rules       *rules.Manager
+	engine      Engine
+	active      *runtimeTask
+	maintenance bool
+	root        context.Context
+	cancel      context.CancelFunc
 }
 
 func NewManager(store *storage.Store, rules *rules.Manager, engine Engine) *Manager {
@@ -132,12 +133,20 @@ func (m *Manager) start(ctx context.Context, raw string, options model.ScanOptio
 	if m.active != nil {
 		return model.ScanTask{}, ErrBusy
 	}
+	if m.maintenance {
+		return model.ScanTask{}, errors.New("数据库正在整理，请稍后开始采集")
+	}
+	settings, err := m.store.Settings()
+	if err != nil {
+		return model.ScanTask{}, err
+	}
 	idBytes := make([]byte, 12)
 	if _, err = rand.Read(idBytes); err != nil {
 		return model.ScanTask{}, err
 	}
 	target := security.RedactPageURL(u.String())
 	task := model.ScanTask{ID: hex.EncodeToString(idBytes), TargetURL: target, TargetRedacted: target != u.String(), Status: "starting", Options: options, StartedAt: time.Now().UTC(), Pages: []model.PageRecord{}, Matches: []model.RuleMatch{}}
+	task.EventRetention = &settings.TaskEventLimit
 	if rootOnly {
 		task.TargetURL, task.TargetScheme, task.TargetPort = u.Hostname(), u.Scheme, u.Port()
 		task.TargetRedacted = false
@@ -215,7 +224,7 @@ func (m *Manager) execute(ctx context.Context, r *runtimeTask, target, host, bro
 	// Downloads never extend a stopped task. Automatic matching only uses the
 	// existing cache; explicit source updates/load actions live in the rules UI.
 	categories := m.rules.Categories(true)
-	matches, recommended, note, total := matcher.Match(host, r.domainList(), categories)
+	matches, recommended, note, total := matcher.Match(host, r.domainList(), categories, r.snapshot().CanonicalHost)
 	now := time.Now().UTC()
 	r.mu.Lock()
 	status := "completed"
@@ -242,6 +251,7 @@ func (m *Manager) execute(ctx context.Context, r *runtimeTask, target, host, bro
 		err = fmt.Errorf("结果写入数据库失败: %w", r.flushError)
 	}
 	r.finishInteractiveDocument(nil, true)
+	r.statusUntilSaved = r.task.Status
 	r.task.Status = status
 	r.task.RecordingPaused = false
 	if status == "timed_out" {
@@ -302,6 +312,10 @@ func (m *Manager) execute(ctx context.Context, r *runtimeTask, target, host, bro
 		r.mu.Unlock()
 		_ = m.flush(r)
 	}
+	r.mu.Lock()
+	r.statusUntilSaved = ""
+	r.revision++
+	r.mu.Unlock()
 	m.mu.Lock()
 	if m.active == r {
 		m.active = nil
@@ -384,10 +398,13 @@ func (m *Manager) List() ([]model.ScanTask, error) {
 	return tasks, nil
 }
 func (m *Manager) Domains(id string) ([]model.DomainRecord, error) {
+	return m.DomainsContext(context.Background(), id)
+}
+func (m *Manager) DomainsContext(ctx context.Context, id string) ([]model.DomainRecord, error) {
 	if r := m.activeTask(id); r != nil {
 		return r.domainList(), nil
 	}
-	return m.store.Domains(id)
+	return m.store.DomainsContext(ctx, id)
 }
 func (m *Manager) Requests(id string, f storage.RequestFilter) ([]model.NetworkRequest, int, error) {
 	if f.Limit < 1 || f.Limit > 200 {
@@ -501,7 +518,7 @@ func (m *Manager) Rematch(id string) (model.ScanTask, error) {
 		host = u.Hostname()
 	}
 	categories := m.rules.Categories(true)
-	matches, recommended, note, total := matcher.Match(host, domains, categories)
+	matches, recommended, note, total := matcher.Match(host, domains, categories, task.CanonicalHost)
 	task.Matches = matches
 	task.RecommendedCategory = recommended
 	task.MatchNote = note
@@ -519,6 +536,22 @@ func (m *Manager) ClearSessions() error {
 		return ErrBusy
 	}
 	return CleanSessions(m.engine.SessionDir)
+}
+
+func (m *Manager) CompactStorage(ctx context.Context) error {
+	m.mu.Lock()
+	if m.active != nil || m.maintenance {
+		m.mu.Unlock()
+		return errors.New("请等待采集或数据库整理结束，再回收磁盘空间")
+	}
+	m.maintenance = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.maintenance = false
+		m.mu.Unlock()
+	}()
+	return m.store.Compact(ctx)
 }
 
 // CleanSessions is also used by the desktop supervisor after its entire job

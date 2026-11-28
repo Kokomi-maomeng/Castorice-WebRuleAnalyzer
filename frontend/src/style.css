@@ -327,6 +327,11 @@ body {
   min-width: 0;
   position: relative;
 }
+.scan-start-address {
+  display: block;
+  margin-block-start: 4px;
+  overflow-wrap: anywhere;
+}
 .scan-address .scan-address-notice {
   position: absolute;
   z-index: 2;
@@ -535,6 +540,24 @@ body {
     margin: 0;
   }
 }
+@container analysis (max-width: 360px) {
+  .analysis-tab-row .MuiTabs-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analysis-tab-row .MuiTab-root {
+    min-height: 36px;
+    max-width: none;
+    white-space: normal;
+  }
+  .analysis-tab-row .MuiTabs-scrollButtons,
+  .analysis-tab-row .MuiTabs-indicator {
+    display: none;
+  }
+  .analysis-tab-row .MuiTab-root.Mui-selected {
+    box-shadow: inset 0 -2px currentColor;
+  }
+}
 @container analysis (max-width: 320px) {
   .analysis-log-entry {
     flex-wrap: wrap;
@@ -588,12 +611,6 @@ body {
   color: inherit;
   background: transparent;
   font: inherit;
-}
-.export-dialog > .MuiDialog-container > .MuiDialog-paper {
-  width: calc(var(--app-viewport-width) - 32px);
-  height: min(940px, calc(var(--app-viewport-height) - 32px));
-  max-height: calc(var(--app-viewport-height) - 32px);
-  margin: 16px;
 }
 .export-dialog .export-title {
   display: flex;
@@ -745,9 +762,6 @@ body {
   min-width: max-content;
   line-height: 1.7;
 }
-.preview-line {
-  display: block;
-}
 .line-number {
   display: inline-block;
   width: 5ch;
@@ -805,12 +819,6 @@ body {
   }
   .export-library-actions .MuiButton-startIcon {
     display: none;
-  }
-  .export-dialog > .MuiDialog-container > .MuiDialog-paper {
-    width: calc(var(--app-viewport-width) - 12px);
-    height: calc(var(--app-viewport-height) - 12px);
-    max-height: calc(var(--app-viewport-height) - 12px);
-    margin: 6px;
   }
   .export-dialog .MuiDialogContent-root {
     padding: 8px 10px 0;
@@ -888,9 +896,6 @@ body {
   }
 }
 @container application (max-width: 560px) {
-  .history-content.MuiDialogContent-root {
-    padding: 10px 12px;
-  }
   .history-footer {
     padding-inline: 12px 4px;
   }
@@ -995,6 +1000,30 @@ body {
 @container application (max-height: 450px) {
   .workspace {
     min-height: 420px;
+  }
+}
+
+@container application (max-height: 300px) {
+  .software-settings-dialog .MuiDialogTitle-root {
+    padding: 2px 8px;
+    font-size: 1rem;
+  }
+  .software-settings-dialog .MuiDialogTitle-root .MuiIconButton-root {
+    padding: 2px;
+  }
+  .software-settings-dialog .MuiDialogContent-root {
+    padding-block: 8px;
+    scroll-padding-block: 6px;
+  }
+  .software-settings-dialog .MuiDialogActions-root {
+    padding: 4px 6px;
+  }
+  .software-settings-dialog .MuiDialogActions-root .MuiButton-root {
+    min-width: 0;
+    padding: 4px 8px;
+  }
+  .software-settings-dialog .MuiDialogActions-root .MuiButton-startIcon {
+    display: none;
   }
 }
 

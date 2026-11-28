@@ -1,5 +1,6 @@
 import NetworkOptions from "./NetworkOptions";
 import ScanNumberFields, { invalidScanField } from "./ScanNumberFields";
+import StorageSettings from "./StorageSettings";
 import { APP_VERSION } from "../version";
 import { useEffect, useId, useState } from "react";
 import {
@@ -86,6 +87,15 @@ export default function SettingsDialog(p: Props) {
       setError(`请修正「${invalid}」`);
       return;
     }
+    const eventLimit = draft.task_event_limit ?? 2000;
+    if (
+      !Number.isInteger(eventLimit) ||
+      eventLimit < 0 ||
+      eventLimit > 100000
+    ) {
+      setError("请将每个新任务的日志保留量设为 0–100000 条");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -117,6 +127,7 @@ export default function SettingsDialog(p: Props) {
       open={p.open ?? true}
       fullWidth
       maxWidth="md"
+      className="software-settings-dialog"
       onClose={p.onClose}
       slotProps={{ transition: { onExited: p.onExited } }}
     >
@@ -132,7 +143,12 @@ export default function SettingsDialog(p: Props) {
           <CloseRounded />
         </IconButton>
       </DialogTitle>
-      <DialogContent dividers>
+      <DialogContent
+        dividers
+        tabIndex={0}
+        className="scroll-region"
+        aria-label="软件设置内容"
+      >
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
             {tipText(error)}
@@ -321,6 +337,14 @@ export default function SettingsDialog(p: Props) {
             sx={{ maxWidth: "100%", width: 140 }}
           />
         </Stack>
+        <Divider sx={{ my: 3 }} />
+        <StorageSettings
+          limit={draft.task_event_limit ?? 2000}
+          onLimitChange={(task_event_limit) =>
+            setDraft((previous) => ({ ...previous, task_event_limit }))
+          }
+          notify={p.notify}
+        />
         <Divider sx={{ my: 3 }} />
         <Box>
           {window.castoriceDesktop && (

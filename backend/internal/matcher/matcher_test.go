@@ -98,3 +98,18 @@ func TestMatchTruncationIsExplicit(t *testing.T) {
 		t.Fatal("hidden truncation", len(hits), total, note)
 	}
 }
+
+func TestConfirmedCanonicalHostMatchesAsTarget(t *testing.T) {
+	category := model.RuleCategory{ID: "fixture", Name: "example", Loaded: true, Rules: []model.RuleEntry{
+		{Type: model.Domain, Value: "www.example.com"},
+	}}
+	records := observed("example.com", "www.example.com")
+	matches, recommendation, _, _ := Match("example.com", records, []model.RuleCategory{category}, "www.example.com")
+	if len(matches) != 1 || matches[0].Relation != "target" || !matches[0].Evidence[0].Target || recommendation != category.ID {
+		t.Fatalf("canonical match: %+v, %q", matches, recommendation)
+	}
+	matches, recommendation, _, _ = Match("example.com", records, []model.RuleCategory{category}, "www.example.org")
+	if len(matches) != 1 || matches[0].Relation != "dependency" || recommendation != "" {
+		t.Fatalf("unconfirmed host match: %+v, %q", matches, recommendation)
+	}
+}

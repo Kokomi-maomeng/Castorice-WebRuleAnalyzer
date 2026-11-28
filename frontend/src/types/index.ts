@@ -19,6 +19,11 @@ export interface Settings {
   log_level: string;
   export_format: ExportFormat;
   policy: string;
+  task_event_limit?: number;
+}
+export interface StorageUsage {
+  bytes: number;
+  reclaimable_bytes: number;
 }
 export interface PageRecord {
   url: string;
@@ -26,6 +31,8 @@ export interface PageRecord {
   status: string;
   reason?: string;
   diagnostic?: Diagnostic;
+  observation_end?: string;
+  observation_ms?: number;
 }
 export interface RuleEvidence {
   hostname: string;
@@ -60,6 +67,7 @@ export interface ScanTask {
   target_scheme?: "http" | "https";
   target_port?: string;
   target_redacted?: boolean;
+  canonical_host?: string;
   rule_cache_available?: boolean;
   status: string;
   recording_paused?: boolean;
@@ -237,11 +245,17 @@ export interface NetworkDiagnosis {
   dns_provider: string;
   route: string;
   system: DNSCheck;
+  system_tcp: { connected: boolean; diagnostic?: Diagnostic };
+  effective_dns: DNSCheck;
+  effective_dns_mode: "system" | "secure";
+  secure_queried: boolean;
   secure?: DNSCheck;
   secure_note?: string;
   connected: boolean;
   connection?: Diagnostic;
   http3?: {
+    origin_host: string;
+    origin_port: string;
     route: string;
     advertised?: boolean;
     advertisement_source?: string;

@@ -114,7 +114,7 @@ export default function NetworkDialog(p: {
       </DialogTitle>
       <DialogContent dividers>
         <Typography sx={{ mb: 2, overflowWrap: "anywhere" }}>
-          {p.label ? `检测目标：${p.label}` : "请在主界面填写有效的域名"}
+          {p.label ? `检测站点首页 · ${p.label}` : "请在主界面填写有效的域名"}
         </Typography>
         <NetworkOptions options={draft} onChange={change} />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
@@ -189,15 +189,24 @@ export default function NetworkDialog(p: {
         {result && (
           <Stack className="motion-panel" sx={{ gap: 1 }}>
             {result.http3 && <HTTP3Result result={result.http3} />}
-            <Typography variant="body2">连接路径：{result.route}</Typography>
+            <Typography variant="body2">
+              扫描有效路径 · {result.route}
+            </Typography>
             {result.secure_note && (
               <Typography variant="body2" color="text.secondary">
                 {tipText(result.secure_note)}
               </Typography>
             )}
+            {result.secure_queried && (
+              <Typography variant="body2" color="text.secondary">
+                本次已向{" "}
+                {result.dns_provider === "google" ? "Google" : "Cloudflare"}{" "}
+                独立 DNS 查询目标域名
+              </Typography>
+            )}
             {(
               [
-                ["系统解析", result.system],
+                ["系统解析基线", result.system],
                 ["独立安全解析", result.secure],
               ] as [string, DNSCheck | undefined][]
             ).map(([label, value]) => {
@@ -225,6 +234,14 @@ export default function NetworkDialog(p: {
                       severity="warning"
                     />
                   )}
+                  {value === result.system && result.system_tcp && (
+                    <Typography variant="body2">
+                      系统基线 TCP ·{" "}
+                      {result.system_tcp.connected
+                        ? "已连接"
+                        : result.system_tcp.diagnostic?.message || "未连接"}
+                    </Typography>
+                  )}
                 </Box>
               );
             })}
@@ -235,7 +252,7 @@ export default function NetworkDialog(p: {
               />
             ) : (
               <Alert severity="success">
-                当前所选路径已建立 TCP
+                扫描有效路径已建立 TCP
                 连接。可通过实际扫描核对页面、证书及业务可用性
               </Alert>
             )}
@@ -285,6 +302,12 @@ function HTTP3Result({
       }}
     >
       <Typography sx={{ fontWeight: 600 }}>QUIC / HTTP/3 探测</Typography>
+      <Typography variant="body2">
+        原始主机及端口探测 · {result.origin_host} · 端口 {result.origin_port}
+      </Typography>
+      <Typography variant="caption" color="text.secondary">
+        Alt-Svc 声明可能指向其他端点
+      </Typography>
       <Typography variant="body2">{result.route}</Typography>
       <Typography variant="body2">
         {result.advertised === undefined

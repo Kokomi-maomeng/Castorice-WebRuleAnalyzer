@@ -54,8 +54,14 @@ func family(name, target string) string {
 	return name
 }
 
-func Match(target string, observed []model.DomainRecord, categories []model.RuleCategory) ([]model.RuleMatch, string, string, int) {
+func Match(target string, observed []model.DomainRecord, categories []model.RuleCategory, canonicalHosts ...string) ([]model.RuleMatch, string, string, int) {
 	target = strings.TrimSuffix(strings.ToLower(target), ".")
+	targetHosts := map[string]bool{target: true}
+	for _, host := range canonicalHosts {
+		if host != "" && strings.TrimPrefix(host, "www.") == strings.TrimPrefix(target, "www.") {
+			targetHosts[host] = true
+		}
+	}
 	hosts := []string{}
 	seen := map[string]bool{}
 	exact := map[string][]int{}
@@ -112,18 +118,20 @@ func Match(target string, observed []model.DomainRecord, categories []model.Rule
 		}
 		hit := model.RuleMatch{CategoryID: c.ID, Category: c.Name, Source: c.Source, Version: c.Version, Path: c.Path, Broad: c.Broad, Confidence: "low", Relation: "dependency", MatchedDomains: []string{}, Evidence: []model.RuleEvidence{}, Reasons: []string{}}
 		targetSpecificity := 0
+		recognizedTarget := false
 		for i, host := range hosts {
 			rule, ok := best[i]
 			if !ok {
 				continue
 			}
 			hit.MatchedDomains = append(hit.MatchedDomains, host)
-			isTarget := host == target
+			isTarget := targetHosts[host]
 			hit.Evidence = append(hit.Evidence, model.RuleEvidence{Hostname: host, Type: rule.Type, Value: rule.Value, Target: isTarget})
 			if isTarget && rule.Type != model.Keyword {
 				hit.Relation = "target"
-				targetSpecificity = len(rule.Value)
-			} else if isTarget {
+				targetSpecificity = max(targetSpecificity, len(rule.Value))
+				recognizedTarget = recognizedTarget || identity(c.Name, host) || identity(c.Name, target)
+			} else if isTarget && hit.Relation != "target" {
 				hit.Relation = "keyword"
 			}
 		}
@@ -132,7 +140,7 @@ func Match(target string, observed []model.DomainRecord, categories []model.Rule
 			hit.Score = 50 + float64(targetSpecificity)/100
 			hit.Confidence = "medium"
 			hit.Reasons = append(hit.Reasons, "已下载的精确或后缀规则命中本次访问的目标主机")
-			if identity(c.Name, target) && !c.Broad {
+			if recognizedTarget && !c.Broad {
 				hit.Score += 40
 				hit.Confidence = "high"
 				hit.Suitable = true

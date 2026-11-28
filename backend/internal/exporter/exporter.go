@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +26,14 @@ func Filename(raw, ext string) string {
 }
 
 func Build(job model.ExportJob, observed []model.DomainRecord, categories []model.RuleCategory) (model.ExportResult, error) {
+	return BuildContext(context.Background(), job, observed, categories)
+}
+
+func BuildContext(ctx context.Context, job model.ExportJob, observed []model.DomainRecord, categories []model.RuleCategory) (model.ExportResult, error) {
 	result := model.ExportResult{Entries: []model.PreviewEntry{}, Warnings: []string{}}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
 	if job.Mode != "observed" && job.Mode != "merged" {
 		return result, errors.New("未知导出模式")
 	}
@@ -34,6 +42,9 @@ func Build(job model.ExportJob, observed []model.DomainRecord, categories []mode
 	}
 	selected := map[string]bool{}
 	for _, s := range job.Domains {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		selected[s] = true
 	}
 	explicitDomains := job.Domains != nil
@@ -47,6 +58,9 @@ func Build(job model.ExportJob, observed []model.DomainRecord, categories []mode
 	}
 	skipped := 0
 	for _, d := range observed {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		if d.Kind != "domain" {
 			continue
 		}
@@ -78,6 +92,9 @@ func Build(job model.ExportJob, observed []model.DomainRecord, categories []mode
 				result.Warnings = append(result.Warnings, fmt.Sprintf("%s 有 %d 项解析警告，不支持的内容未导出。", c.Name, len(c.Warnings)))
 			}
 			for _, r := range c.Rules {
+				if err := ctx.Err(); err != nil {
+					return result, err
+				}
 				originCount += len(r.Origins)
 				if len(entries) >= 40_000 || originCount > 100_000 {
 					return result, ErrExportTooLarge
@@ -94,6 +111,9 @@ func Build(job model.ExportJob, observed []model.DomainRecord, categories []mode
 	unique := rules.Unique(entries)
 	excluded := map[string]bool{}
 	for _, key := range job.Excluded {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		excluded[key] = true
 	}
 	selectedSuffix := map[string]string{}
@@ -107,6 +127,9 @@ func Build(job model.ExportJob, observed []model.DomainRecord, categories []mode
 	final := []model.RuleEntry{}
 	for _, r := range unique {
 		entry := model.PreviewEntry{RuleEntry: r, Selected: !excluded[r.Key()], Label: "规则库补充"}
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		if observedKeys[r.Key()] {
 			entry.Label = "本次抓取"
 		}
@@ -176,6 +199,9 @@ func Build(job model.ExportJob, observed []model.DomainRecord, categories []mode
 	}
 	content, mime, ext, err := Serialize(final, job)
 	if err != nil {
+		return result, err
+	}
+	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	if len(content) > model.MaxExportBytes || len(result.Attribution) > model.MaxExportBytes {

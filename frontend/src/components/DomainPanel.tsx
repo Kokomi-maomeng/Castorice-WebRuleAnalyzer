@@ -1,4 +1,11 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Box,
   Button,
@@ -50,6 +57,7 @@ export default function DomainPanel(p: Props) {
   const [sort, setSort] = useState<Sort>("name");
   const [directionIndex, setDirectionIndex] = useState(0);
   const [limit, setLimit] = useState(100);
+  const rowID = useId();
   const searchButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const filter = useDeferredValue(query.trim().toLowerCase());
@@ -91,8 +99,11 @@ export default function DomainPanel(p: Props) {
     [p.domains],
   );
   const domainCount = Math.max(p.task?.domain_count ?? 0, returnedDomainCount);
+  const visibleSelected = selectableInView.filter(
+    (host) => !p.excluded.has(host),
+  ).length;
   const allSelected =
-    selectedCount > 0 && selectedCount === selectableHosts.length;
+    visibleSelected > 0 && visibleSelected === selectableInView.length;
   const select = useRangeSelection({
     keys: selectableInView,
     isSelected: (host) => !p.excluded.has(host),
@@ -174,14 +185,14 @@ export default function DomainPanel(p: Props) {
         <Checkbox
           className="domain-toolbar-select domain-row-action"
           checked={allSelected}
-          indeterminate={selectedCount > 0 && !allSelected}
-          disabled={!selectableHosts.length}
-          onChange={() => p.onSelect(selectableHosts, !allSelected)}
+          indeterminate={visibleSelected > 0 && !allSelected}
+          disabled={!selectableInView.length}
+          onChange={() => p.onSelect(selectableInView, !allSelected)}
           slotProps={{
             input: {
-              "aria-label": "全选域名",
+              "aria-label": filter ? "全选当前筛选域名" : "全选域名",
               "aria-checked":
-                selectedCount > 0 && !allSelected ? "mixed" : allSelected,
+                visibleSelected > 0 && !allSelected ? "mixed" : allSelected,
             },
           }}
         />
@@ -229,6 +240,15 @@ export default function DomainPanel(p: Props) {
           </Typography>
         </Box>
       </Box>
+      {filter && (
+        <Typography
+          className="domain-filter-count"
+          variant="caption"
+          color="text.secondary"
+        >
+          筛选中已选 {visibleSelected} / {selectableInView.length}
+        </Typography>
+      )}
       <Divider />
       <Box
         className="domain-results scroll-region"
@@ -271,55 +291,63 @@ export default function DomainPanel(p: Props) {
                   "&:hover, &:focus-within": { bgcolor: "action.hover" },
                 }}
               >
-                <ButtonBase
-                  className="domain-request"
-                  aria-label={d.hostname}
-                  onClick={(e) => {
-                    e.currentTarget.focus({ preventScroll: true });
-                    if (e.ctrlKey || e.metaKey || e.shiftKey) {
-                      if (exportable) select(d.hostname, e.shiftKey);
-                      return;
-                    }
-                    p.onRequests(d.hostname);
-                  }}
-                >
-                  <span className="domain-name">{d.hostname}</span>
-                  <Stack
-                    component="span"
-                    direction="row"
-                    sx={{ gap: 0.7, alignItems: "center", flexWrap: "wrap" }}
+                <Box className="domain-entry">
+                  <ButtonBase
+                    className="domain-request"
+                    aria-describedby={`${rowID}-detail-${d.hostname}`}
+                    onClick={(e) => {
+                      e.currentTarget.focus({ preventScroll: true });
+                      if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                        if (exportable) select(d.hostname, e.shiftKey);
+                        return;
+                      }
+                      p.onRequests(d.hostname);
+                    }}
                   >
+                    <span className="domain-name">{d.hostname}</span>
+                  </ButtonBase>
+                  <span
+                    className="domain-details"
+                    id={`${rowID}-detail-${d.hostname}`}
+                    aria-hidden="true"
+                  >
+                    <Stack
+                      component="span"
+                      direction="row"
+                      sx={{ gap: 0.7, alignItems: "center", flexWrap: "wrap" }}
+                    >
+                      <Typography variant="caption" color="text.secondary">
+                        {d.request_count} 次 · {time(d.first_seen)}
+                      </Typography>
+                      {d.kind !== "domain" && (
+                        <Chip
+                          component="span"
+                          size="small"
+                          label={d.kind.toUpperCase()}
+                        />
+                      )}
+                      {d.kind === "domain" && !exportable && (
+                        <Chip
+                          component="span"
+                          size="small"
+                          label="非完整域名，无法导出"
+                        />
+                      )}
+                      {matched.has(d.hostname) && (
+                        <Chip
+                          component="span"
+                          label="规则命中"
+                          color="secondary"
+                          size="small"
+                          variant="outlined"
+                        />
+                      )}
+                    </Stack>
                     <Typography variant="caption" color="text.secondary">
-                      {d.request_count} 次 · {time(d.first_seen)}
+                      {d.resource_types.join(" · ")}
                     </Typography>
-                    {d.kind !== "domain" && (
-                      <Chip
-                        component="span"
-                        size="small"
-                        label={d.kind.toUpperCase()}
-                      />
-                    )}
-                    {d.kind === "domain" && !exportable && (
-                      <Chip
-                        component="span"
-                        size="small"
-                        label="非完整域名，无法导出"
-                      />
-                    )}
-                    {matched.has(d.hostname) && (
-                      <Chip
-                        component="span"
-                        label="规则命中"
-                        color="secondary"
-                        size="small"
-                        variant="outlined"
-                      />
-                    )}
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary">
-                    {d.resource_types.join(" · ")}
-                  </Typography>
-                </ButtonBase>
+                  </span>
+                </Box>
                 <Box className="domain-select">
                   <Checkbox
                     className="domain-row-action"

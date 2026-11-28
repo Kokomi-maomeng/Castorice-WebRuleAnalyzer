@@ -32,7 +32,8 @@ flowchart LR
 - 同 CDP RequestID 的重定向各跳生成不同记录 ID。耗时使用同一单调时钟差值；未完成请求不推测成功或完整耗时。WebSocket 不保存帧正文。
 - 取得响应按浏览器是否报告 HTTP 状态码统计。请求失败按最终状态统计。同一个请求收到响应后加载失败，可同时计入这两项。
 - 事件回调只更新受互斥保护的内存记录。750ms 将脏请求、脏域名、新日志及小任务快照在一个 SQLite 事务批量写入；结束强制最终写入。
-- 超时、停止和浏览器退出都会写入终态、关闭代理、清除临时 Profile，再释放任务槽。自行交互的受控窗口被主动关闭会记录为已停止。Windows 用 Job Object 管理本次进程，Linux 使用独立进程组，并把 XDG 配置和缓存放入临时 Profile。若应用强制退出，下一次启动时将遗留的活动任务记录为失败。
+- 超时、停止和浏览器退出都会写入终态、关闭代理、清除临时 Profile，再释放任务槽。自行交互的受控窗口被主动关闭会记录为已停止。Windows 用 Job Object 管理本次进程，Linux 使用独立进程组，并把 XDG 配置和缓存放入临时 Profile。强制退出后，下次启动在事务内将活动任务标为中断，同步收尾未结束的请求和页面并重算统计。
+- 页面身份在任务内用规范导航地址的摘要索引，并按脱敏后的地址显示。不同分页查询可保留独立的页面覆盖记录。快速、深度模式会记录页面实际观察时长和结束原因。
 - 主文档 HTTP 4xx/5xx 与导航异常标记失败，子资源失败保留记录并允许继续。大量请求不会每条写数据库或渲染全表。
 
 ## 地址和 API 保护
@@ -41,13 +42,13 @@ flowchart LR
 
 仅导航 HTTP(S)，拒绝 URL 凭据、非法端口和含混主机。HTTP CONNECT/普通 HTTP/WebSocket 每次建立 TCP 前校验所有 DNS 地址，并连接字面 IP，不进行第二次域名解析；任一私网答案即拒绝。重定向和子资源同样经过该代理。隐式 loopback bypass、QUIC、非代理 WebRTC UDP 关闭；不使用 `--no-sandbox` 或忽略证书错误。
 
-HTTP/3 网络诊断独立于浏览器采集。诊断可读取 HTTPS 初始响应的 Alt-Svc，再对经过校验的字面 IP 执行限时的 QUIC 握手和 HTTPS 请求。它校验证书，展示实际 ALPN 和响应状态。选择本地代理的路径不提供 UDP 转发时，须由用户明确选择系统网络单独探测。
+HTTP/3 网络诊断独立于浏览器采集。诊断可读取 HTTPS 初始响应的 Alt-Svc，并在同一次解析所得的已校验地址上，对原站主机和原端口执行限时 QUIC 握手和 HTTPS 请求。它校验证书，展示实际 ALPN 和响应状态。Alt-Svc 的声明与原站的实测独立呈现。若本地代理没有 UDP 转发，用户可以明确选择经系统网络单独探测。
 
 普通运行无法从 GUI/API 放开私网。测试程序只为精确 loopback IP:port 或 `.test:port → loopback IP` 开启显式内存白名单；既不接受网段或通配符，也不保存为用户偏好。
 
 桌面和默认服务绑定回环。配置 `--public-url` 会对页面、API 与 SSE 启用单用户 HTTP Basic 认证，同时校验 Host 与 Origin。远程来源使用 HTTPS，写操作需要同源获取的服务令牌。服务自动生成独立密码或接受管理员配置的密码文件。开发来源通过 `--dev-origin` 显式配置。
 
-URL 查询参数值统一替换为 REDACTED，去掉凭据和片段，路径长令牌及已知 token/reset 等片段脱敏。数据模型没有请求头/正文/Cookie 字段。错误和日志经过同一 URL 脱敏器。UI 的“URL”因此是脱敏后的值，绝不声称与含认证参数的原文完全一致。
+展示和持久化使用脱敏网址。查询值替换为 REDACTED，去掉凭据，路径长令牌和典型敏感字段脱敏，处理 hash 路由中的查询值。允许保存的地址仅限有效的 HTTP、HTTPS、WS 和 WSS，超长与载荷型地址改用占位文案。错误和日志也经过同一 URL 脱敏逻辑。数据模型无请求头、正文和 Cookie 字段。
 
 ## 分类与评分
 
@@ -67,11 +68,13 @@ SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件�
 
 服务在绑定端口和打开数据库前持有规范化数据目录的跨进程锁。崩溃恢复由成功取得锁和监听权的实例执行。Linux 数据目录需要 `0700`，SQLite 主文件与伴随文件使用 `0600`。重匹配仅更新仍存在的已结束记录，删除后的任务不会重新写入。
 
-运行时只保留一个活动任务。请求上限 20,000，日志窗口 2,000，请求每页 50。SSE 每 500ms 发送发生变化的快照，终态在事务提交后发送。前端合并刷新请求，在终态到达后重新读取域名、请求页和增量日志，补取成功后关闭事件流。切换任务会取消旧读取。
+运行时只保留一个活动任务，请求上限 20,000，默认每页 50。日志内存窗口为 2,000，新任务的持久化日志默认保留最近 2,000 条，可调整或设为 0 保留全部。SSE 每 500ms 检查是否需要推送快照，每 10s 发送心跳，终态提交后发送并结束连接。前端在状态事件停滞时主动取快照，终态再补取结果。切换任务会取消旧读取。
 
 ## HTTP API
 
 返回 `{ "data": ... }` 或 `{ "error": { "code": "...", "message": "..." } }`。除 SSE 外均 JSON。未知键、过大请求、多余 JSON 数据被拒绝。写操作带 `X-Castorice-Token`。
+
+普通 API 请求、较重的规则或导出运算、SSE、规则同步各有独立并发槽。槽满返回 503 `operation_busy` 并携带 `Retry-After`。服务器限制请求正文与各类处理时长，SSE 使用单次写入期限。健康请求不占用槽。
 
 | 方法/路径 | 作用 |
 | --- | --- |
@@ -79,13 +82,15 @@ SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件�
 | GET /api/session | 当前服务写操作令牌 |
 | GET /api/browsers | 已安装浏览器检测 |
 | POST /api/network/diagnose | 地址、DNS、TCP 诊断及可选 HTTP/3 探测 |
-| POST /api/scans | `{url, options?}` 创建任务 |
+| POST /api/scans | `{url, options?, root_only?}` 创建任务 |
+| POST /api/scans/target | `{url, root_only?}` 计算实际起始地址 |
 | GET /api/scans | 最近 100 条任务，包含当前运行状态 |
 | GET /api/scans/history | 按 `q` 搜索历史，使用 `limit` 和 `offset` 分页 |
 | GET /api/scans/active | 当前活动任务，空闲时返回 `null` |
 | DELETE /api/scans | 传入 `ids` 删除指定历史，或用 `all_finished` 清空已结束历史 |
 | GET /api/scans/{id} | 任务、参数、统计、页面、匹配 |
 | POST /api/scans/{id}/stop | Context 取消并释放资源 |
+| POST /api/scans/{id}/recording | 更改自行交互的记录状态 |
 | GET /api/scans/{id}/domains | 观察域名和关联请求 ID |
 | GET /api/scans/{id}/requests | `host/method/type/status/limit/offset` 过滤分页，`exact_host=true` 使用完整主机名 |
 | GET /api/scans/{id}/events | SSE `update` 任务快照及心跳 |
@@ -100,8 +105,24 @@ SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件�
 | POST /api/export | ExportJob，返回内容、逐条来源、统计、来源说明 |
 | GET / PUT /api/settings | 读取/校验/保存设置 |
 | PUT /api/settings/theme | 单独更新主题 |
+| GET /api/storage | SQLite 占用及可回收空间 |
+| POST /api/storage/compact | 在空闲时压缩 SQLite |
 
 界面通过活动任务接口定位正在运行的扫描，因此查看历史时仍可停止该任务。
+
+### 在独立回环服务中读写 API
+
+启动 `castorice --server --no-open`。下例需要 curl 和 Python 3，使用公开保留示例域。其他选项可通过 `/api/settings` 查看。
+
+```sh
+base=http://127.0.0.1:19110
+curl -fsS "$base/api/health"
+token=$(curl -fsS "$base/api/session" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["token"])')
+curl -fsS -H "X-Castorice-Token: $token" --json '{"url":"https://example.com","root_only":true}' "$base/api/scans"
+curl -fsS "$base/api/scans/active"
+```
+
+经 HTTPS 代理或经认证的容器访问时，对所有调用使用配置的确切来源以及服务的 HTTP Basic 凭据。
 
 ## Linux 与 Docker
 
@@ -109,7 +130,7 @@ Linux 服务及桌面以普通用户运行 Chromium 沙箱。Compose 仅发布�
 
 规则更新：blackmatrix7 有界并发下载全部分类原文，复用未变更 blob，并将规则来源 Commit 更新为新快照；v2fly 保存 data 原文及递归解析结果。单个文件 2 MiB、blackmatrix7 原文总计 96 MiB；整源成功且许可证校验通过后，在 SQLite 事务中切换，失败保留旧源。按来源持久化自动更新开关，服务生命周期内首次立即执行，随后每日检查、失败至多每小时重试；关闭服务取消更新并等候退出，不创建外部计划任务。
 
-分类列表接口不返回规则数组或原文。`q` 搜索分类名与缓存原文，名称命中优先；`GET /api/rules/content?id=...` 单独读取原文，原文编辑只在前端临时状态中进行。`PUT /api/rules/auto-update` 保存来源开关，`POST /api/rules/check` 检查远端 Commit。应用健康响应同时报告 visible_browser 能力。
+分类列表接口省略规则数组、原文与逐条转换提示。`q` 搜索分类名与缓存原文，名称命中优先。`GET /api/rules/content?id=...` 读取单类原文和提示，编辑草稿属于前端临时状态。`PUT /api/rules/auto-update` 保存来源开关，`POST /api/rules/check` 检查远端 Commit。应用健康响应报告图形会话能力，`--doctor` 在独立临时目录中实际启动空白采集浏览器并报告沙箱结果。
 
 ## 预览与工作区
 
@@ -153,6 +174,6 @@ DLC 解析限制每分类 100,000 规则、10,000 提示、1,000,000 工作单�
 
 DNS 模式为 system、auto、secure。auto 保留原有混合地址拒绝；secure 明确使用独立 HTTPS DNS。两种内置服务均固定到预置 IP、正常验证 TLS、不接受 DNS HTTP 重定向。单个地址族的普通故障允许采用另一族的已校验地址；实际返回的任何受限地址仍由 Policy 拒绝。目标始终连接校验后的字面 IP。本机 HTTP/SOCKS5 上游仅接受无认证的回环 IP:端口；上游连接器与目标白名单完全分离，HTTP CONNECT 和 SOCKS 请求也发送字面目标 IP。
 
-`POST /api/network/diagnose` 测试解析和选定路径的 TCP 连接。默认使用系统解析，`compare_secure` 或显式独立模式才启用 HTTPS DNS。内部名称以及系统解析已确认指向内部地址的名称留在本地。历史查询支持搜索和分页，删除事务级联清理任务关联数据。
+`POST /api/network/diagnose` 同时返回系统及选定路径的 TCP 状态。系统 DNS、HTTPS DNS 和实际探测共享本次各服务的地址快照。自动模式沿用扫描的 Fake-IP 回退条件，显式独立解析或 `compare_secure` 会报告真正执行的 HTTPS DNS 查询。内部名称以及系统解析已确认指向内部地址的名称留在本地。历史查询支持搜索和分页，删除事务级联清理任务关联数据。
 
 弹窗通过 open 状态完成退出过渡后卸载；新增键控条目及面板切换动画不随每次 SSE 更新重播，系统减少动态效果继续生效。

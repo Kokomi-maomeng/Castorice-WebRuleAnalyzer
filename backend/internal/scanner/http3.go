@@ -22,30 +22,27 @@ import (
 
 var http3Alternative = regexp.MustCompile(`(?:^|,)\s*h3\s*=\s*"[^"]+"`)
 
-func (e Engine) diagnoseHTTP3(ctx context.Context, u *url.URL, o model.ScanOptions, mode string) model.HTTP3Diagnosis {
-	host := u.Hostname()
-	result := model.HTTP3Diagnosis{Route: "系统网络 UDP（可由 TUN 接管）"}
+func diagnoseHTTP3(ctx context.Context, u *url.URL, policy security.Policy, dnsLabel, mode string) model.HTTP3Diagnosis {
+	host, port := u.Hostname(), u.Port()
+	if port == "" {
+		port = "443"
+		if u.Scheme == "http" {
+			port = "80"
+		}
+	}
+	result := model.HTTP3Diagnosis{OriginHost: host, OriginPort: port, Route: "系统网络 UDP（可由 TUN 接管）"}
 	if mode == "direct" {
-		o.UpstreamProxy = ""
+		policy.UpstreamProxy = ""
 		result.Route = "独立使用系统网络 UDP（可由 TUN 接管）"
-	} else if o.UpstreamProxy != "" {
-		scheme, _, _ := strings.Cut(o.UpstreamProxy, ":")
+	} else if policy.UpstreamProxy != "" {
+		scheme, _, _ := strings.Cut(policy.UpstreamProxy, ":")
 		result.Route = "本机 " + strings.ToUpper(scheme) + " 代理"
 	}
-	switch o.DNSMode {
-	case "secure":
-		result.Route += " · 独立安全 DNS"
-	case "system":
-		result.Route += " · 系统 DNS"
-	default:
-		result.Route += " · 自动 DNS（已知 Fake-IP 可回退）"
-	}
+	result.Route += " · " + dnsLabel
 	if u.Scheme != "https" {
 		result.Diagnostic = security.Explain(security.Fail("http3_https_required", "http3", "HTTP/3 探测需要 HTTPS 地址", "可在主界面明确输入 https:// 开头的网址。", host, nil))
 		return result
 	}
-	policy, closeResolver := e.policyFor(o)
-	defer closeResolver()
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	advertisement := make(chan *bool, 1)
@@ -89,7 +86,9 @@ func probeHTTPSAdvertisement(ctx context.Context, u *url.URL, policy security.Po
 		DisableCompression: true,
 	}
 	defer transport.CloseIdleConnections()
-	// RoundTrip exposes the site's initial response without following redirects.
+	// RoundTrip exposes only the initial response. The transport always dials
+	// through Policy.DialContext, which validates all resolved addresses and
+	// selects a literal IP, while TLS verifies the original host.
 	resp, err := transport.RoundTrip(request)
 	if err != nil {
 		return nil

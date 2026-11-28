@@ -134,7 +134,8 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 		}
 		return err
 	}), cdpbrowser.SetDownloadBehavior(cdpbrowser.SetDownloadBehaviorBehaviorDeny)); err != nil {
-		return "browser_cdp_failed", browserFailure("browser_cdp_failed", "无法初始化采集浏览器的 CDP 监听", err)
+		failure := browserFailure("browser_cdp_failed", "无法初始化采集浏览器的 CDP 监听", err)
+		return failure.Diagnostic.Code, failure
 	}
 	r.mu.Lock()
 	if r.task.Status == "stopping" || ctx.Err() != nil {
@@ -255,6 +256,9 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			default:
 			}
 		} else {
+			if item.depth == 0 && response != nil && status >= 200 && status < 400 {
+				r.recordCanonicalHost(target, response.URL)
+			}
 			r.page(item.raw, item.depth, "visited", "")
 			r.log("INFO", "page_loaded", "页面已加载，继续监听异步请求")
 		}
@@ -265,7 +269,10 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			continue
 		}
 		_ = chromedp.Run(tabCtx, chromedp.Evaluate(`window.scrollTo({top:Math.min(document.body.scrollHeight,12000),behavior:'instant'})`, nil))
-		if err = waitObservation(tabCtx, r, time.Duration(o.ObserveSeconds)*time.Second, time.Duration(o.QuietMillis)*time.Millisecond, lost); err != nil {
+		observedAt := time.Now()
+		observationEnd, err := waitObservation(tabCtx, r, time.Duration(o.ObserveSeconds)*time.Second, time.Duration(o.QuietMillis)*time.Millisecond, lost)
+		r.pageObservation(item.raw, observationEnd, time.Since(observedAt))
+		if err != nil {
 			if ctx.Err() == nil {
 				return "browser_exited", err
 			}
@@ -288,7 +295,7 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 		}
 		var rawLinks []string
 		var current string
-		if err = chromedp.Run(tabCtx, chromedp.Location(&current), chromedp.Evaluate(`Array.from(document.querySelectorAll('a[href]')).slice(0,1000).map(a=>a.href)`, &rawLinks)); err != nil {
+		if err = chromedp.Run(tabCtx, chromedp.Location(&current), chromedp.Evaluate(`Array.from(document.querySelectorAll('a[href]')).slice(0,1000).map(a=>/^https?:/i.test(a.href)?a.href.slice(0,8193):'about:')`, &rawLinks)); err != nil {
 			r.log("WARN", "explore", "本页链接发现失败，继续处理队列")
 		} else {
 			base, _ := url.Parse(current)
@@ -318,9 +325,7 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 				}
 				link, reason := crawler.SafeLink(base, raw, origin)
 				if reason != "" {
-					if len(r.snapshot().Pages) < 1000 {
-						r.page(raw, item.depth+1, "skipped", reason)
-					}
+					r.page(raw, item.depth+1, "skipped", reason)
 					continue
 				}
 				if seen[link] {
@@ -351,14 +356,36 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 func (r *runtimeTask) pageDiagnostic(raw string, d *model.Diagnostic) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	safe := security.RedactPageURL(raw)
-	for i, p := range r.task.Pages {
-		if p.URL == safe {
-			r.task.Pages[i].Diagnostic = d
-		}
+	if index, ok := r.pagesByKey[observePage(raw).key]; ok {
+		r.task.Pages[index].Diagnostic = d
 	}
 	r.task.Diagnostic = d
 	r.revision++
+}
+
+func (r *runtimeTask) recordCanonicalHost(start, final string) {
+	initial, initialErr := domain.NormalizeURL(start)
+	current, finalErr := domain.NormalizeURL(final)
+	if initialErr != nil || finalErr != nil || initial.Hostname() == current.Hostname() {
+		return
+	}
+	if _, allowed := crawler.CanonicalOrigin(initial, current); !allowed {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.task.CanonicalHost = current.Hostname()
+	r.revision++
+}
+
+func (r *runtimeTask) pageObservation(raw, end string, elapsed time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if index, ok := r.pagesByKey[observePage(raw).key]; ok {
+		r.task.Pages[index].ObservationEnd = end
+		r.task.Pages[index].ObservationMS = elapsed.Milliseconds()
+		r.revision++
+	}
 }
 func (r *runtimeTask) lastDocumentHost(fallback string) string {
 	r.mu.Lock()
@@ -369,7 +396,7 @@ func (r *runtimeTask) lastDocumentHost(fallback string) string {
 	return fallback
 }
 
-func waitObservation(ctx context.Context, r *runtimeTask, window, quiet time.Duration, lost <-chan struct{}) error {
+func waitObservation(ctx context.Context, r *runtimeTask, window, quiet time.Duration, lost <-chan struct{}) (string, error) {
 	started := time.Now()
 	timer := time.NewTimer(window)
 	defer timer.Stop()
@@ -379,17 +406,20 @@ func waitObservation(ctx context.Context, r *runtimeTask, window, quiet time.Dur
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return "interrupted", ctx.Err()
 		case <-lost:
-			return errors.New("受控浏览器意外退出")
+			return "interrupted", errors.New("受控浏览器意外退出")
 		case <-timer.C:
-			return nil
+			return "window", nil
 		case <-ticker.C:
 			r.mu.Lock()
 			last, limit := r.lastRequest, r.limit
 			r.mu.Unlock()
-			if limit || time.Since(started) >= minimum && time.Since(last) >= quiet {
-				return nil
+			if limit {
+				return "request_limit", nil
+			}
+			if time.Since(started) >= minimum && time.Since(last) >= quiet {
+				return "quiet", nil
 			}
 		}
 	}
@@ -405,28 +435,26 @@ func pause(ctx context.Context, d time.Duration) error {
 	}
 }
 func (r *runtimeTask) page(raw string, depth int, status, reason string) {
+	location := observePage(raw)
+	if status == "skipped" {
+		location.key = observePage("skipped\x00" + location.display + "\x00" + reason).key
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	safe := security.RedactPageURL(raw)
-	for i, p := range r.task.Pages {
-		if p.URL == safe {
-			if p.Status == "visited" || p.Status == "failed" {
-				return
-			}
-			r.task.Pages[i].Status = status
-			r.task.Pages[i].Reason = reason
-			if status == "visiting" {
-				r.task.CurrentPage = safe
-			}
-			r.revision++
+	if i, ok := r.pagesByKey[location.key]; ok {
+		if r.task.Pages[i].Status == "visited" || r.task.Pages[i].Status == "failed" {
 			return
 		}
+		r.task.Pages[i].Status = status
+		r.task.Pages[i].Reason = reason
+	} else if len(r.task.Pages) < 1000 {
+		r.pagesByKey[location.key] = len(r.task.Pages)
+		r.task.Pages = append(r.task.Pages, model.PageRecord{URL: location.display, Depth: depth, Status: status, Reason: reason})
+	} else {
+		return
 	}
-	if len(r.task.Pages) < 1000 {
-		r.task.Pages = append(r.task.Pages, model.PageRecord{URL: safe, Depth: depth, Status: status, Reason: reason})
-		if status == "visiting" {
-			r.task.CurrentPage = safe
-		}
-		r.revision++
+	if status == "visiting" {
+		r.task.CurrentPage = location.display
 	}
+	r.revision++
 }

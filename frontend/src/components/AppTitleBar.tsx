@@ -27,6 +27,7 @@ export default function AppTitleBar({
   zoom,
   minZoom,
   maxZoom,
+  zoomSupported,
   onZoom,
   onLibrary,
   onHistory,
@@ -36,6 +37,7 @@ export default function AppTitleBar({
   zoom: number;
   minZoom: number;
   maxZoom: number;
+  zoomSupported: boolean;
   onZoom: (action: "in" | "out" | "reset") => void;
   onLibrary: () => void;
   onHistory: () => void;
@@ -119,31 +121,42 @@ export default function AppTitleBar({
           </Typography>
         </Box>
         <Box className="titlebar-zoom" role="group" aria-label="界面缩放">
-          <IconButton
-            size="small"
-            aria-label="缩小"
-            disabled={zoom === minZoom}
-            onClick={() => onZoom("out")}
-          >
-            <RemoveRounded fontSize="small" />
-          </IconButton>
-          <Button
-            className="titlebar-zoom-value"
-            size="small"
-            color="inherit"
-            aria-label={`缩放 ${zoom}%，恢复默认缩放`}
-            onClick={() => onZoom("reset")}
-          >
-            {zoom}%
-          </Button>
-          <IconButton
-            size="small"
-            aria-label="放大"
-            disabled={zoom === maxZoom}
-            onClick={() => onZoom("in")}
-          >
-            <AddRounded fontSize="small" />
-          </IconButton>
+          {!zoomSupported ? (
+            <Typography
+              variant="caption"
+              title="请使用浏览器菜单或快捷键调节缩放"
+            >
+              浏览器缩放
+            </Typography>
+          ) : (
+            <>
+              <IconButton
+                size="small"
+                aria-label="缩小"
+                disabled={zoom === minZoom}
+                onClick={() => onZoom("out")}
+              >
+                <RemoveRounded fontSize="small" />
+              </IconButton>
+              <Button
+                className="titlebar-zoom-value"
+                size="small"
+                color="inherit"
+                aria-label={`缩放 ${zoom}%，恢复默认缩放`}
+                onClick={() => onZoom("reset")}
+              >
+                {zoom}%
+              </Button>
+              <IconButton
+                size="small"
+                aria-label="放大"
+                disabled={zoom === maxZoom}
+                onClick={() => onZoom("in")}
+              >
+                <AddRounded fontSize="small" />
+              </IconButton>
+            </>
+          )}
         </Box>
         <Box className="titlebar-tools" role="group" aria-label="软件功能">
           <Tooltip title="开源规则库">

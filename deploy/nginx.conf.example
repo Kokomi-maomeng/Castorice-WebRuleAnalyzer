@@ -1,0 +1,24 @@
+server {
+    listen 443 ssl;
+    server_name analyzer.example.net;
+    ssl_certificate /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Authorization $http_authorization;
+    proxy_set_header Connection "";
+    client_max_body_size 2m;
+
+    location ~ ^/api/scans/[^/]+/events$ {
+        proxy_buffering off;
+        gzip off;
+        proxy_read_timeout 30s;
+        proxy_pass http://127.0.0.1:19110;
+    }
+
+    location / {
+        proxy_read_timeout 620s;
+        proxy_pass http://127.0.0.1:19110;
+    }
+}

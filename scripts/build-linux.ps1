@@ -60,7 +60,7 @@ if ($Platform -eq 'linux') {
  Copy-Item -LiteralPath $dockerfile -Destination (Join-Path $packageDir 'Dockerfile') -Force
  Copy-Item -LiteralPath (Join-Path $projectRoot 'compose.yaml'), (Join-Path $projectRoot 'compose.apparmor.yaml') -Destination $packageDir -Force
  New-Item -ItemType Directory -Path (Join-Path $packageDir 'deploy') -Force | Out-Null
- foreach ($file in @('castorice-browser.apparmor', 'castorice-seccomp.json', 'LICENSE-moby-profiles', 'README.md', 'Caddyfile.example', 'castorice.service.example')) {
+ foreach ($file in @('castorice-browser.apparmor', 'castorice-seccomp.json', 'LICENSE-moby-profiles', 'README.md', 'Caddyfile.example', 'nginx.conf.example', 'castorice.service.example')) {
   Copy-Item -LiteralPath (Join-Path $projectRoot "deploy/$file") -Destination (Join-Path $packageDir 'deploy') -Force
  }
 }

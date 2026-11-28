@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,12 +16,15 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/app"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/browser"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/desktop"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
+	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/scanner"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
+	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
 )
 
 func main() {
@@ -38,9 +42,18 @@ func main() {
 	testAllow := flag.String("test-allow-loopback", "", "仅测试：精确回环 IP:端口")
 	testMap := flag.String("test-map-loopback", "", "仅测试：精确 *.test:端口=回环IP")
 	version := flag.Bool("version", false, "显示版本")
+	doctor := flag.Bool("doctor", false, "启动空白采集浏览器，检查可用性和沙箱")
+	doctorVisible := flag.Bool("doctor-visible", false, "以可见模式运行浏览器预检")
 	flag.Parse()
 	if *version {
 		fmt.Println("Castorice-WebRuleAnalyzer " + model.Version)
+		return
+	}
+	if *doctor {
+		if err := runDoctor(*dataDir, *browserPath, *doctorVisible); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 	var err error
@@ -62,6 +75,30 @@ func main() {
 		}
 		os.Exit(1)
 	}
+}
+
+func runDoctor(dataDir, browserPath string, visible bool) error {
+	if dataDir == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		dataDir = filepath.Join(filepath.Dir(exe), "data")
+	}
+	dir, err := storage.PrepareDataDir(dataDir)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	result := scanner.CheckBrowser(ctx, dir, browserPath, visible)
+	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+		return err
+	}
+	if !result.Ready {
+		return errors.New("采集浏览器未通过预检")
+	}
+	return nil
 }
 func runServer(options app.Options, testAllow, testMap, denyCIDRs string, noOpen bool) error {
 	if options.DataDir == "" {
@@ -111,8 +148,8 @@ func runServer(options app.Options, testAllow, testMap, denyCIDRs string, noOpen
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Printf("Castorice-WebRuleAnalyzer %s · Web分流规则分析器\n界面: %s\n数据: %s\n", model.Version, s.URL, options.DataDir)
-	if s.AccessPasswordFile != "" {
-		fmt.Printf("访问用户为 castorice。请从受保护的本机文件读取访问密码：%s\n", s.AccessPasswordFile)
+	if s.AccessConfigured {
+		fmt.Println("访问用户为 castorice。密码位于数据目录的 access-password 或启动参数指定的文件。")
 	}
 	if !noOpen {
 		if err = browser.OpenURL(s.URL); err != nil {

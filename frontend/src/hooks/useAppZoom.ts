@@ -6,6 +6,7 @@ export const maxZoom = levels[levels.length - 1];
 
 export function useAppZoom() {
   const [zoom, setZoom] = useState(100);
+  const supported = globalThis.CSS?.supports?.("zoom", "1") ?? true;
 
   function changeZoom(action: "in" | "out" | "reset") {
     setZoom((current) => {
@@ -16,6 +17,7 @@ export function useAppZoom() {
   }
 
   useEffect(() => {
+    if (!supported) return;
     function keydown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const action = { "+": "in", "=": "in", "-": "out", 0: "reset" } as const;
@@ -25,7 +27,7 @@ export function useAppZoom() {
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, []);
+  }, [supported]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -35,5 +37,5 @@ export function useAppZoom() {
     };
   }, [zoom]);
 
-  return { zoom, changeZoom };
+  return { zoom, changeZoom, supported };
 }

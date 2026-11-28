@@ -59,19 +59,17 @@ func TestHTTP3DiagnosticOnUDPOnlyEndpoint(t *testing.T) {
 		t.Fatalf("UDP-only probe = %+v, advertised = %v, error = %v", result, advertised, err)
 	}
 
-	options := model.DefaultOptions()
-	options.DNSMode = "system"
-	blocked := (Engine{}).diagnoseHTTP3(ctx, target, options, "selected")
+	blocked := diagnoseHTTP3(ctx, target, security.Policy{}, "系统 DNS", "selected")
 	if blocked.Diagnostic == nil || blocked.Diagnostic.Stage != "safety" || blocked.ALPN != "" {
 		t.Fatalf("loopback was not blocked: %+v", blocked)
 	}
-	e := Engine{Policy: security.Policy{TestAllow: map[string]bool{target.Host: true}}}
-	untrusted := e.diagnoseHTTP3(ctx, target, options, "selected")
+	policy := security.Policy{TestAllow: map[string]bool{target.Host: true}}
+	untrusted := diagnoseHTTP3(ctx, target, policy, "系统 DNS", "selected")
 	if untrusted.Diagnostic == nil || untrusted.Diagnostic.Code != "http3_certificate" || untrusted.ALPN != "" {
 		t.Fatalf("untrusted certificate was not distinguished: %+v", untrusted)
 	}
-	options.UpstreamProxy = "http://127.0.0.1:1"
-	proxied := e.diagnoseHTTP3(ctx, target, options, "selected")
+	policy.UpstreamProxy = "http://127.0.0.1:1"
+	proxied := diagnoseHTTP3(ctx, target, policy, "系统 DNS", "selected")
 	if proxied.Diagnostic == nil || proxied.Diagnostic.Code != "http3_proxy_unsupported" || proxied.ALPN != "" {
 		t.Fatalf("proxy path attempted QUIC: %+v", proxied)
 	}

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/domain"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
 	"github.com/chromedp/cdproto/cdp"
@@ -69,8 +70,11 @@ func runInteractive(scanCtx context.Context, r *runtimeTask, proxy *security.Gua
 	r.mu.Unlock()
 	r.log("INFO", "interactive", "请在受控浏览器当前标签页操作，可随时暂停、继续或停止记录。新标签页与独立 Worker 的覆盖有限。")
 	navCtx, cancel := context.WithTimeout(ctx, time.Duration(r.snapshot().Options.NavigationSeconds)*time.Second)
-	_, err := chromedp.RunResponse(navCtx, chromedp.Navigate(startURL))
+	response, err := chromedp.RunResponse(navCtx, chromedp.Navigate(startURL))
 	cancel()
+	if err == nil && response != nil && response.Status >= 200 && response.Status < 400 {
+		r.recordCanonicalHost(startURL, response.URL)
+	}
 	select {
 	case <-ctx.Done():
 		return endInteraction()
@@ -109,12 +113,12 @@ func runInteractive(scanCtx context.Context, r *runtimeTask, proxy *security.Gua
 	}
 }
 
-func navigationURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return ""
+func navigationURL(raw string) observedPage {
+	u, err := domain.NormalizeURL(raw)
+	if err != nil {
+		return observedPage{}
 	}
-	return security.RedactPageURL(raw)
+	return observePage(u.String())
 }
 
 // The caller owns r.mu. The main document request follows its redirect hops
@@ -129,41 +133,41 @@ func (r *runtimeTask) onInteractiveEvent(ev any) {
 			// A paused navigation must not replace the last captured page or
 			// make a subsequent SPA event look like part of that old page.
 			r.finishInteractiveDocument(nil, true)
-			r.pageRequest, r.pageRoute = "", ""
+			r.pageRequest, r.pageRoute = "", observedPage{}
 			return
 		}
 		safe := navigationURL(e.Request.URL + e.Request.URLFragment)
-		if safe == "" {
+		if safe.display == "" {
 			return
 		}
 		if r.pageRequest != e.RequestID {
 			r.finishInteractiveDocument(errors.New("已开始另一页面导航"), true)
 		}
 		r.pageRequest, r.pageLoader, r.pageURL = e.RequestID, e.LoaderID, safe
-		r.pageRoute, r.pageResult = "", ""
-		r.task.CurrentPage, r.task.MainStatus, r.task.PageTitle = safe, 0, ""
+		r.pageRoute, r.pageResult = observedPage{}, ""
+		r.task.CurrentPage, r.task.MainStatus, r.task.PageTitle = safe.display, 0, ""
 		r.task.Diagnostic = nil
 		r.pageVersion++
 		r.revision++
 	case *network.EventResponseReceived:
-		if r.pageURL != "" && e.RequestID == r.pageRequest && e.Response != nil {
+		if r.pageURL.display != "" && e.RequestID == r.pageRequest && e.Response != nil {
 			r.task.MainStatus = int(e.Response.Status)
 			r.revision++
 		}
 	case *network.EventLoadingFinished:
-		if r.pageURL != "" && e.RequestID == r.pageRequest {
+		if r.pageURL.display != "" && e.RequestID == r.pageRequest {
 			r.finishInteractiveDocument(nil, false)
 		}
 	case *network.EventLoadingFailed:
-		if r.pageURL != "" && e.RequestID == r.pageRequest {
+		if r.pageURL.display != "" && e.RequestID == r.pageRequest {
 			r.finishInteractiveDocument(errors.New(e.ErrorText), e.Canceled)
 		}
 	case *page.EventFrameNavigated:
-		if r.pageURL != "" && e.Frame.ID == r.mainFrame && e.Frame.LoaderID == r.pageLoader {
-			if safe := navigationURL(e.Frame.URL + e.Frame.URLFragment); safe != "" {
+		if r.pageURL.display != "" && e.Frame.ID == r.mainFrame && e.Frame.LoaderID == r.pageLoader {
+			if safe := navigationURL(e.Frame.URL + e.Frame.URLFragment); safe.display != "" {
 				r.pageURL = safe
-				if r.pageRoute == "" {
-					r.task.CurrentPage = safe
+				if r.pageRoute.display == "" {
+					r.task.CurrentPage = safe.display
 				}
 				r.revision++
 			}
@@ -172,23 +176,24 @@ func (r *runtimeTask) onInteractiveEvent(ev any) {
 		if r.task.RecordingPaused || e.FrameID != r.mainFrame || r.pageRequest == "" {
 			return
 		}
-		if safe := navigationURL(e.URL); safe != "" {
-			r.task.CurrentPage, r.task.PageTitle, r.pageRoute = safe, "", safe
+		if safe := navigationURL(e.URL); safe.display != "" {
+			r.task.CurrentPage, r.task.PageTitle, r.pageRoute = safe.display, "", safe
 			r.pageVersion++
 			if r.pageResult == "visited" {
-				r.saveInteractivePage(model.PageRecord{URL: safe, Status: "visited"})
+				r.saveInteractivePage(safe, model.PageRecord{Status: "visited"})
 			}
-			r.logLocked("DEBUG", "spa", "同文档导航: "+safe)
+			r.logLocked("DEBUG", "spa", "同文档导航: "+safe.display)
 		}
 	}
 }
 
 func (r *runtimeTask) finishInteractiveDocument(err error, interrupted bool) {
-	if r.pageURL == "" {
+	if r.pageURL.display == "" {
 		return
 	}
-	record := model.PageRecord{URL: r.pageURL, Status: "visited"}
-	r.pageURL = ""
+	location := r.pageURL
+	record := model.PageRecord{Status: "visited"}
+	r.pageURL = observedPage{}
 	status := r.task.MainStatus
 	switch {
 	case interrupted:
@@ -199,7 +204,7 @@ func (r *runtimeTask) finishInteractiveDocument(err error, interrupted bool) {
 		if err == nil {
 			err = errors.New("未收到成功响应")
 		}
-		u, _ := url.Parse(record.URL)
+		u, _ := url.Parse(location.display)
 		record.Diagnostic = security.NavigationFailure(err, status, u.Hostname())
 		if r.pageFailureFor != nil {
 			if d := r.pageFailureFor(u.Hostname()); d != nil {
@@ -213,24 +218,24 @@ func (r *runtimeTask) finishInteractiveDocument(err error, interrupted bool) {
 		r.task.Diagnostic = record.Diagnostic
 	}
 	r.pageResult = record.Status
-	r.saveInteractivePage(record)
-	if r.pageRoute != "" && r.pageResult == "visited" && record.URL != r.pageRoute {
-		r.saveInteractivePage(model.PageRecord{URL: r.pageRoute, Status: "visited"})
+	r.saveInteractivePage(location, record)
+	if r.pageRoute.display != "" && r.pageResult == "visited" && location.key != r.pageRoute.key {
+		r.saveInteractivePage(r.pageRoute, model.PageRecord{Status: "visited"})
 	}
 }
 
-func (r *runtimeTask) saveInteractivePage(record model.PageRecord) {
-	for i, old := range r.task.Pages {
-		if record.URL == old.URL {
-			r.task.Pages[i] = record
-			r.revision++
-			return
-		}
+func (r *runtimeTask) saveInteractivePage(location observedPage, record model.PageRecord) {
+	record.URL = location.display
+	if i, exists := r.pagesByKey[location.key]; exists {
+		r.task.Pages[i] = record
+		r.revision++
+		return
 	}
 	if len(r.task.Pages) >= r.task.Options.MaxPages {
 		r.pageLimit = true
 		return
 	}
+	r.pagesByKey[location.key] = len(r.task.Pages)
 	r.task.Pages = append(r.task.Pages, record)
 	r.pageLimit = len(r.task.Pages) >= r.task.Options.MaxPages
 	r.revision++
@@ -253,7 +258,7 @@ func (r *runtimeTask) refreshInteractiveTitle(ctx context.Context) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if safe != "" && version == r.pageVersion && safe == r.task.CurrentPage && r.task.PageTitle != string(title) {
+	if safe.display != "" && version == r.pageVersion && safe.display == r.task.CurrentPage && r.task.PageTitle != string(title) {
 		r.task.PageTitle = string(title)
 		r.revision++
 	}

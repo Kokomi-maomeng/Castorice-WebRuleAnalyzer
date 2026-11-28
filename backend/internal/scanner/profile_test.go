@@ -20,16 +20,18 @@ func TestProfileCleanupHandlesLateChildWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
+	started := make(chan struct{})
 	go func() {
+		close(started)
 		for {
 			if _, err := os.Stat(profile); os.IsNotExist(err) {
 				break
 			}
 			time.Sleep(time.Millisecond)
 		}
-		time.Sleep(50 * time.Millisecond)
 		done <- os.Rename(prepared, profile)
 	}()
+	<-started
 	if err := removeProfile(profile); err != nil {
 		t.Fatal(err)
 	}

@@ -23,26 +23,31 @@ func DefaultOptions() ScanOptions {
 }
 
 type Settings struct {
-	Scan         ScanOptions `json:"scan"`
-	Theme        string      `json:"theme"`
-	LogLevel     string      `json:"log_level"`
-	ExportFormat string      `json:"export_format"`
-	Policy       string      `json:"policy"`
+	TaskEventLimit int         `json:"task_event_limit"`
+	Scan           ScanOptions `json:"scan"`
+	Theme          string      `json:"theme"`
+	LogLevel       string      `json:"log_level"`
+	ExportFormat   string      `json:"export_format"`
+	Policy         string      `json:"policy"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{Scan: DefaultOptions(), Theme: "light", LogLevel: "INFO", ExportFormat: "clash", Policy: "PROXY"}
+	return Settings{Scan: DefaultOptions(), Theme: "light", LogLevel: "INFO", ExportFormat: "clash", Policy: "PROXY", TaskEventLimit: 2000}
 }
 
 type PageRecord struct {
-	URL        string      `json:"url"`
-	Depth      int         `json:"depth"`
-	Status     string      `json:"status"`
-	Reason     string      `json:"reason,omitempty"`
-	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+	ObservationEnd string      `json:"observation_end,omitempty"`
+	ObservationMS  int64       `json:"observation_ms,omitempty"`
+	URL            string      `json:"url"`
+	Depth          int         `json:"depth"`
+	Status         string      `json:"status"`
+	Reason         string      `json:"reason,omitempty"`
+	Diagnostic     *Diagnostic `json:"diagnostic,omitempty"`
 }
 
 type ScanTask struct {
+	EventRetention       *int            `json:"event_retention,omitempty"`
+	CanonicalHost        string          `json:"canonical_host,omitempty"`
 	Diagnostic           *Diagnostic     `json:"diagnostic,omitempty"`
 	Summary              *RequestSummary `json:"summary,omitempty"`
 	PageTitle            string          `json:"page_title,omitempty"`

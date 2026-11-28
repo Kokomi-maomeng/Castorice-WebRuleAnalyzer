@@ -133,6 +133,12 @@ function scanNotices(t?: ScanTask): ScanNotice[] {
 const levels: Record<string, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
 const requestFailedLabel = "请求失败";
 const depthColumnWidth = 104;
+const observationNames: Record<string, string> = {
+  quiet: "达到静默阈值",
+  window: "达到本页观察上限",
+  request_limit: "达到请求数量上限",
+  interrupted: "观察已中断",
+};
 
 function describeScan(options: ScanOptions, browser: string, managed: boolean) {
   const selected = (options.browser_path || "").split(/[\\/]/).at(-1);
@@ -425,6 +431,11 @@ export default function AnalysisPanel(p: Props) {
                   {t.main_status ? ` · HTTP ${t.main_status}` : ""}
                 </Typography>
               ) : null}
+              {t.canonical_host && (
+                <Typography variant="caption" color="text.secondary">
+                  规则匹配同时核对规范主文档主机 {t.canonical_host}
+                </Typography>
+              )}
               <Stack
                 role="region"
                 aria-label="最近采集事件"
@@ -524,6 +535,19 @@ export default function AnalysisPanel(p: Props) {
                                   sx={{ display: "block" }}
                                 >
                                   {page.reason}
+                                </Typography>
+                              )}
+                              {page.observation_end && (
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  sx={{ display: "block" }}
+                                >
+                                  观察{" "}
+                                  {((page.observation_ms ?? 0) / 1000).toFixed(
+                                    1,
+                                  )}{" "}
+                                  秒 · {observationNames[page.observation_end]}
                                 </Typography>
                               )}
                             </TableCell>

@@ -40,8 +40,26 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 describe("实时任务隔离", () => {
+  it("事件流保持开放但没有更新时补查终态", async () => {
+    vi.useFakeTimers();
+    const original = mockAPI.getMockImplementation()!;
+    let state = "running";
+    mockAPI.mockImplementation(async (path: string) =>
+      path === "/scans/one" ? { id: "one", status: state } : original(path),
+    );
+    const { result } = renderHook(() =>
+      useScan("one", { host: "", method: "", type: "", status: "", page: 0 }),
+    );
+    await act(async () => {});
+    expect(result.current.task?.status).toBe("running");
+    state = "completed";
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(result.current.task?.status).toBe("completed");
+    expect(FakeEventSource.instances[0].close).toHaveBeenCalledOnce();
+  });
   it("切换历史任务后关闭旧连接，忽略迟到的旧任务事件", async () => {
     const filter: RequestFilter = {
       host: "",
