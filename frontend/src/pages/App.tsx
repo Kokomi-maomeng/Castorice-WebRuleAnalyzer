@@ -125,7 +125,7 @@ export default function App() {
     window.addEventListener("castorice-system-theme", changed);
     return () => window.removeEventListener("castorice-system-theme", changed);
   }, []);
-  const { zoom, changeZoom } = useAppZoom();
+  const { zoom, changeZoom, supported: zoomSupported } = useAppZoom();
   useEffect(() => {
     function preventPageSelection(event: KeyboardEvent) {
       if (isApplicationSelectAll(event)) event.preventDefault();
@@ -309,6 +309,7 @@ export default function App() {
           zoom={zoom}
           minZoom={minZoom}
           maxZoom={maxZoom}
+          zoomSupported={zoomSupported}
           onZoom={changeZoom}
           onLibrary={() => openLibrary()}
           onHistory={() => openDialog("history")}
@@ -357,6 +358,7 @@ export default function App() {
                 onNormalize={address.prepare}
                 addressIssue={address.issue}
                 addressNotice={address.notice}
+                resolvedAddress={address.target?.url}
                 showingEarlierResult={!!task && !running}
                 historyTarget={historyTarget}
                 browserAvailable={browserAvailable}
@@ -491,7 +493,7 @@ export default function App() {
               onExited={dialogExited}
               onClose={closeDialog}
               url={address.target?.url || address.value}
-              label={address.target?.host || address.value.trim()}
+              label={address.target?.url || address.value.trim()}
               options={options}
               onApply={({ dns_mode, dns_provider, upstream_proxy }) => {
                 setScanNetwork({ dns_mode, dns_provider, upstream_proxy });

@@ -2,9 +2,11 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/domain"
@@ -69,13 +71,9 @@ func (m *Manager) Diagnose(ctx context.Context, raw string, o model.ScanOptions,
 			port = "80"
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	var http3Result chan model.HTTP3Diagnosis
-	if http3Mode != "" {
-		http3Result = make(chan model.HTTP3Diagnosis, 1)
-		go func() { http3Result <- m.engine.diagnoseHTTP3(ctx, u, o, http3Mode) }()
-	}
+
 	check := func(p security.Policy) model.DNSCheck {
 		ips, e := p.Resolve(ctx, host, port)
 		out := model.DNSCheck{Addresses: []string{}, Diagnostic: security.Explain(e)}
@@ -89,34 +87,69 @@ func (m *Manager) Diagnose(ctx context.Context, raw string, o model.ScanOptions,
 	}
 	system := m.engine.Policy
 	system.UpstreamProxy = o.UpstreamProxy
+	lookup := newDiagnosisLookup(host, system.Resolver)
+	system.Resolver = lookup
 	result.System = check(system)
-	selected, selectedDNS := system, "系统 DNS"
-	_, literal := netip.ParseAddr(host)
-	if (o.DNSMode == "secure" || compareSecure) && literal != nil && !security.InternalHost(host) && safeToCompare(result.System) {
-		secureOptions := o
-		secureOptions.DNSMode = "secure"
-		secure, closeSecure := m.engine.policyFor(secureOptions)
-		defer closeSecure()
-		secureCheck := check(secure)
-		result.Secure = &secureCheck
-		if o.DNSMode == "secure" {
-			selected, selectedDNS = secure, "独立安全 DNS"
+	selected, selectedDNS := system, "system"
+	result.Effective = result.System
+	wantsSecure := o.DNSMode == "secure" || compareSecure
+	fakeOnlyOrPublic := hasOnlyFakeAndPublic(lookup.ips, system)
+	autoFallback := o.DNSMode != "system" && o.DNSMode != "secure" && fakeOnlyOrPublic
+	if wantsSecure || autoFallback {
+		if lookup.attempted && (result.System.Diagnostic == nil || result.System.Diagnostic.Stage != "safety" || fakeOnlyOrPublic) {
+			resolver := security.NewResolver("secure", o.DNSProvider, o.UpstreamProxy)
+			defer resolver.Close()
+			secure := system
+			secure.Resolver = newDiagnosisLookup(host, resolver)
+			result.SecureQueried = true
+			secureCheck := check(secure)
+			result.Secure = &secureCheck
+			if o.DNSMode == "secure" || autoFallback {
+				selected, selectedDNS = secure, "secure"
+				result.Effective = secureCheck
+			}
+		} else {
+			result.SecureNote = "目标不需要域名解析，或系统解析指向受限地址。本次未向独立 DNS 查询名称。"
 		}
-	} else if o.DNSMode == "secure" || compareSecure {
-		result.SecureNote = "目标是 IP 地址或系统解析指向内部／受限网络，未向外部服务查询名称。"
-	} else if o.DNSMode != "system" {
-		result.SecureNote = "当前 TCP 诊断使用系统 DNS。扫描在自动模式下可对已知 Fake-IP 执行安全 DNS 回退。"
 	}
-	result.Route += " · " + selectedDNS
-	connectCtx, connectCancel := context.WithTimeout(ctx, 8*time.Second)
-	defer connectCancel()
-	conn, e := selected.DialContext(connectCtx, "tcp", net.JoinHostPort(host, port))
-	if e != nil {
-		result.Connection = security.Explain(e)
-	} else {
-		result.Connected = true
+	result.EffectiveDNS = selectedDNS
+	dnsLabel := "系统 DNS"
+	if selectedDNS == "secure" {
+		dnsLabel = "独立安全 DNS"
+		if autoFallback {
+			dnsLabel += "（检测到 Fake-IP 后回退）"
+		}
+	}
+	result.Route += " · " + dnsLabel
+
+	var http3Result chan model.HTTP3Diagnosis
+	if http3Mode != "" {
+		http3Result = make(chan model.HTTP3Diagnosis, 1)
+		go func() { http3Result <- diagnoseHTTP3(ctx, u, selected, dnsLabel, http3Mode) }()
+	}
+	testTCP := func(policy security.Policy, dns model.DNSCheck) model.TCPCheck {
+		if dns.Diagnostic != nil {
+			return model.TCPCheck{Diagnostic: dns.Diagnostic}
+		}
+		connectCtx, stop := context.WithTimeout(ctx, 8*time.Second)
+		defer stop()
+		conn, err := policy.DialContext(connectCtx, "tcp", net.JoinHostPort(host, port))
+		if err != nil {
+			return model.TCPCheck{Diagnostic: security.Explain(err)}
+		}
 		_ = conn.Close()
+		return model.TCPCheck{Connected: true}
 	}
+	effective := make(chan model.TCPCheck, 1)
+	if selectedDNS != "system" {
+		go func() { effective <- testTCP(selected, result.Effective) }()
+	}
+	result.SystemTCP = testTCP(system, result.System)
+	connection := result.SystemTCP
+	if selectedDNS != "system" {
+		connection = <-effective
+	}
+	result.Connected, result.Connection = connection.Connected, connection.Diagnostic
 	if http3Result != nil {
 		outcome := <-http3Result
 		result.HTTP3 = &outcome
@@ -124,20 +157,43 @@ func (m *Manager) Diagnose(ctx context.Context, raw string, o model.ScanOptions,
 	return result, nil
 }
 
-func safeToCompare(check model.DNSCheck) bool {
-	if check.Diagnostic == nil || check.Diagnostic.Stage != "safety" {
-		return true
+// Keep the complete answer set for the privacy decision. Diagnostic displays
+// may truncate addresses, and TCP and HTTP/3 use the same resolved snapshot.
+type diagnosisLookup struct {
+	host      string
+	resolver  security.Resolver
+	once      sync.Once
+	attempted bool
+	ips       []netip.Addr
+	err       error
+}
+
+func newDiagnosisLookup(host string, resolver security.Resolver) *diagnosisLookup {
+	if resolver == nil {
+		resolver = net.DefaultResolver
 	}
-	// When explicitly requested, allow comparison of known synthetic Fake-IP
-	// answers, while keeping names with genuine non-public answers local.
-	if check.Diagnostic.Code != "dns_non_public" || len(check.Addresses) == 0 {
-		return false
+	return &diagnosisLookup{host: host, resolver: resolver}
+}
+
+func (d *diagnosisLookup) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	if host != d.host {
+		return nil, errors.New("诊断地址与已校验目标不一致")
 	}
-	for _, address := range check.Addresses {
-		ip, err := netip.ParseAddr(address)
-		if err != nil || !security.IsFakeAddress(ip) {
+	d.once.Do(func() {
+		d.attempted = true
+		d.ips, d.err = d.resolver.LookupNetIP(ctx, network, host)
+	})
+	return append([]netip.Addr(nil), d.ips...), d.err
+}
+
+func hasOnlyFakeAndPublic(addresses []netip.Addr, policy security.Policy) bool {
+	hasFake := false
+	for _, ip := range addresses {
+		if security.IsFakeAddress(ip) {
+			hasFake = true
+		} else if !policy.AllowsAddress(ip) {
 			return false
 		}
 	}
-	return true
+	return hasFake
 }

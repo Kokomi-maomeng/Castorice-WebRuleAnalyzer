@@ -39,6 +39,7 @@ export const reasonNames: Record<string, string> = {
   browser_start_failed: "浏览器启动失败",
   browser_port_failed: "浏览器调试端口未就绪",
   browser_cdp_failed: "浏览器 CDP 接入失败",
+  browser_sandbox: "Linux 浏览器沙箱未能启动",
   browser_exited: "受控浏览器已退出",
   service_interrupted: "服务异常中断",
   database_error: "数据库写入失败",

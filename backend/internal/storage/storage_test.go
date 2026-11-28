@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -58,5 +59,64 @@ func TestBatchHistoryFilteringAndRestart(t *testing.T) {
 	loaded, err := store.Settings()
 	if err != nil || loaded.Policy != settings.Policy || loaded.Theme != "dark" {
 		t.Fatal("settings persistence", loaded, err)
+	}
+}
+
+func TestCrashRecoveryUpdatesDetailsAndKeepsRetainedEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "history.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := 2
+	task := model.ScanTask{ID: "interrupted", Status: "running", StartedAt: time.Now(), RecordingPaused: true,
+		EventRetention: &limit, Pages: []model.PageRecord{{Status: "visited"}, {Status: "visiting"}, {Status: "queued"}}}
+	requests := []model.NetworkRequest{
+		{TaskID: task.ID, ID: "finished", StatusCode: 200, State: "finished"},
+		{TaskID: task.ID, ID: "failed", State: "failed"},
+		{TaskID: task.ID, ID: "pending", State: "pending"},
+		{TaskID: task.ID, ID: "responding", StatusCode: 404, State: "responding"},
+		{TaskID: task.ID, ID: "open", StatusCode: 101, State: "open"},
+	}
+	if err := store.Save(task, requests, nil, []model.Event{{ID: 1}, {ID: 2}, {ID: 3}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	saved, err := store.Task(task.ID)
+	if err != nil || saved.RecordingPaused || saved.Status != "failed" || saved.EndReason != "service_interrupted" ||
+		saved.Summary == nil || *saved.Summary != (model.RequestSummary{
+		Responded: 3, HTTPError: 1, ConnectionFailed: 1, Unfinished: 3, VisitedPages: 1, PendingPages: 2,
+	}) || saved.Pages[1].Status != "interrupted" || saved.Pages[2].Status != "interrupted" {
+		t.Fatalf("recovered task: %+v, %v", saved, err)
+	}
+	rows, _, err := store.Requests(task.ID, RequestFilter{})
+	if err != nil || len(rows) != 5 {
+		t.Fatal(rows, err)
+	}
+	for _, row := range rows {
+		if row.ID != "finished" && row.ID != "failed" && (row.State != "interrupted" || row.Failure == "") {
+			t.Fatal("unrecovered request", row)
+		}
+	}
+	events, err := store.Events(task.ID, 0)
+	if err != nil || len(events) != 2 || events[0].ID != 2 || events[1].ID != 3 {
+		t.Fatal("retained log sequence", events, err)
+	}
+	if err := store.Compact(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	usage, err := store.Usage(t.Context())
+	if err != nil || usage.Bytes <= 0 {
+		t.Fatal(usage, err)
+	}
+	if _, err = store.Task(task.ID); err != nil {
+		t.Fatal("compaction lost task", err)
 	}
 }

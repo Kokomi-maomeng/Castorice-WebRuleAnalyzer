@@ -158,12 +158,10 @@ describe("观察域名面板", () => {
       target: { value: "cdn" },
     });
     expect(screen.queryByText(between.hostname)).toBeNull();
-    fireEvent.click(all);
-    expect(screen.getByText("3 / 3")).toBeInTheDocument();
-    expect(onSelect).toHaveBeenLastCalledWith(
-      ["app.example.com", "cdn.thirdparty.com", between.hostname],
-      true,
-    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前筛选域名" }));
+    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expect(screen.getByText("筛选中已选 1 / 1")).toBeInTheDocument();
+    expect(onSelect).toHaveBeenLastCalledWith(["cdn.thirdparty.com"], true);
   });
 
   it("按选择的字段排序，方向在默认、升序、降序间循环", () => {

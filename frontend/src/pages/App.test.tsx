@@ -100,7 +100,7 @@ describe("重置工作区", () => {
     const modes = within(dialog).getByRole("tablist");
     expect(within(modes).getAllByRole("tab")).toHaveLength(3);
     expect(
-      within(dialog).getByRole("spinbutton", { name: "每页观察 / 秒" }),
+      within(dialog).getByRole("spinbutton", { name: "每页最长观察 / 秒" }),
     ).toBeInTheDocument();
     fireEvent.click(within(modes).getByRole("tab", { name: "深度" }));
     expect(
@@ -108,7 +108,7 @@ describe("重置工作区", () => {
     ).toBeInTheDocument();
     fireEvent.click(within(modes).getByRole("tab", { name: "自行交互" }));
     expect(
-      within(dialog).queryByRole("spinbutton", { name: "每页观察 / 秒" }),
+      within(dialog).queryByRole("spinbutton", { name: "每页最长观察 / 秒" }),
     ).toBeNull();
     fireEvent.change(
       within(dialog).getByRole("spinbutton", { name: "总时长 / 秒" }),
@@ -412,7 +412,7 @@ it("在软件设置切换各模式参数，从标题栏单独打开网络诊断"
   const config = await screen.findByRole("dialog", { name: "软件设置" });
   const panel = within(config);
   expect(panel.queryByRole("button", { name: "网络诊断" })).toBeNull();
-  expect(panel.getByLabelText("每页观察 / 秒")).toBeInTheDocument();
+  expect(panel.getByLabelText("每页最长观察 / 秒")).toBeInTheDocument();
   expect(panel.queryByLabelText("探索深度")).toBeNull();
   expect(panel.queryByLabelText("最多页面")).toBeNull();
   const browserHelp = panel.getByRole("button", {
@@ -437,7 +437,7 @@ it("在软件设置切换各模式参数，从标题栏单独打开网络诊断"
   expect(pages).toBeValid();
   fireEvent.click(panel.getByRole("tab", { name: "自行交互" }));
   expect(panel.getByLabelText("最多页面")).toBeInTheDocument();
-  expect(panel.queryByLabelText("每页观察 / 秒")).toBeNull();
+  expect(panel.queryByLabelText("每页最长观察 / 秒")).toBeNull();
   expect(panel.queryByLabelText("显示受控浏览器")).toBeNull();
   expect(
     panel.queryByRole("button", { name: "查看显示受控浏览器说明" }),

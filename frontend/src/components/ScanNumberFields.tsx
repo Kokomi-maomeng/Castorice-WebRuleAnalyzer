@@ -6,7 +6,7 @@ const fields = [
   { key: "navigation_seconds", label: "导航超时 / 秒", min: 1, max: 120 },
   {
     key: "observe_seconds",
-    label: "每页观察 / 秒",
+    label: "每页最长观察 / 秒",
     min: 1,
     max: 300,
     modes: ["quick", "explore"],
@@ -76,7 +76,11 @@ export default function ScanNumberFields({
           })
         }
         slotProps={{ htmlInput: { min, max, step: 1 } }}
-        helperText={`${min}–${max}`}
+        helperText={
+          key === "observe_seconds"
+            ? `${min}–${max}，达到静默阈值时可提前结束`
+            : `${min}–${max}`
+        }
         error={error}
         disabled={disabled}
         fullWidth

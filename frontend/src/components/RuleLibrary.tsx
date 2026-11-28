@@ -50,6 +50,9 @@ export default function RuleLibrary(p: Props) {
   const [content, setContent] = useState<RuleCategory>();
   const [draft, setDraft] = useState("");
   const [incoming, setIncoming] = useState<RuleCategory>();
+  const drafts = useRef(
+    new Map<string, Map<string, { category: RuleCategory; text: string }>>(),
+  );
   const latest = useRef({ content, draft });
   latest.current = { content, draft };
   const [busy, setBusy] = useState("");
@@ -73,6 +76,18 @@ export default function RuleLibrary(p: Props) {
   }
   const [limit, setLimit] = useState(100);
   const editor = useRef<HTMLTextAreaElement>(null);
+  function updateDraft(text: string) {
+    if (!content) return;
+    const versions = drafts.current.get(content.id) ?? new Map();
+    if (text === (content.raw || "")) {
+      versions.delete(content.version);
+    } else {
+      versions.set(content.version, { category: content, text });
+    }
+    if (versions.size) drafts.current.set(content.id, versions);
+    else drafts.current.delete(content.id);
+    setDraft(text);
+  }
   useLayoutEffect(() => {
     if (!workspace) return;
     const resize = () => {
@@ -187,9 +202,17 @@ export default function RuleLibrary(p: Props) {
             )
               setIncoming(c);
           } else {
-            setContent(c);
-            setDraft(c.raw || "");
-            setIncoming(undefined);
+            const versions = drafts.current.get(c.id);
+            const saved =
+              versions?.get(c.version) ??
+              Array.from(versions?.values() ?? []).at(-1);
+            const changed =
+              saved &&
+              (saved.category.version !== c.version ||
+                saved.category.raw !== c.raw);
+            setContent(changed ? saved.category : c);
+            setDraft(saved?.text ?? c.raw ?? "");
+            setIncoming(changed ? c : undefined);
           }
         }
       } catch (e) {
@@ -238,6 +261,7 @@ export default function RuleLibrary(p: Props) {
       setSelected("");
       setContent(undefined);
       setDraft("");
+      drafts.current.clear();
       setIncoming(undefined);
       setLoading(false);
       setError("");
@@ -378,7 +402,10 @@ export default function RuleLibrary(p: Props) {
                   >
                     {c.name}
                   </Typography>
-                  <Typography variant="caption" sx={{ opacity: 0.7 }}>
+                  <Typography
+                    variant="caption"
+                    color={selected === c.id ? "inherit" : "text.secondary"}
+                  >
                     {c.source} ·{" "}
                     {c.loaded ? `${c.rule_count} 条域名规则` : "未缓存"}
                   </Typography>
@@ -423,6 +450,7 @@ export default function RuleLibrary(p: Props) {
               {content && (
                 <Typography variant="caption" color="text.secondary">
                   {content.source} · {content.version.slice(0, 8)}
+                  {draft !== (content.raw || "") && " · 有临时草稿"}
                 </Typography>
               )}
             </Box>
@@ -486,6 +514,8 @@ export default function RuleLibrary(p: Props) {
                 action={
                   <Button
                     onClick={() => {
+                      if (content)
+                        drafts.current.get(content.id)?.delete(content.version);
                       setContent(incoming);
                       setDraft(incoming.raw || "");
                       setIncoming(undefined);
@@ -495,7 +525,7 @@ export default function RuleLibrary(p: Props) {
                   </Button>
                 }
               >
-                规则已更新，临时编辑已保留。可先复制编辑内容
+                规则已更新，临时编辑已保留。采用新原文会丢弃当前旧版草稿
               </Alert>
             )}
             {loading ? (
@@ -516,14 +546,14 @@ export default function RuleLibrary(p: Props) {
                   editorRef={editor}
                   label="规则原文编辑区"
                   value={draft}
-                  onChange={setDraft}
+                  onChange={updateDraft}
                 />
                 <Typography
                   variant="caption"
                   color="text.secondary"
                   sx={{ px: 1.5 }}
                 >
-                  编辑后的文本可复制。规则匹配使用规则库原文
+                  草稿在本窗口内保留，可切换分类后继续编辑。规则匹配使用缓存原文
                 </Typography>
                 <Stack
                   direction="row"
@@ -561,7 +591,7 @@ export default function RuleLibrary(p: Props) {
                   {draft !== content.raw ? (
                     <Button
                       size="small"
-                      onClick={() => setDraft(content.raw || "")}
+                      onClick={() => updateDraft(content.raw || "")}
                     >
                       恢复原文
                     </Button>
@@ -664,7 +694,7 @@ export default function RuleLibrary(p: Props) {
             {details === "license"
               ? source?.license_text || "请更新来源以获取许可证"
               : "以下条目不参与域名匹配或转换，原文件中仍完整保留\n\n" +
-                (content?.warnings.map(tipText).join("\n") || "")}
+                (content?.warnings?.map(tipText).join("\n") || "")}
           </Box>
         </DialogContent>
         <DialogActions>

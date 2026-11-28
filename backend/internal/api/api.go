@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
@@ -31,14 +30,14 @@ import (
 )
 
 type Server struct {
-	Store      *storage.Store
-	Scans      *scanner.Manager
-	Rules      *rules.Manager
-	BaseURL    string
-	DevOrigin  string
-	Token      string
-	AccessHash *[32]byte
-	SaveExport func(string, string) (string, error)
+	Store        *storage.Store
+	Scans        *scanner.Manager
+	Rules        *rules.Manager
+	BaseURL      string
+	DevOrigin    string
+	Token        string
+	VerifyAccess func(string) bool
+	SaveExport   func(string, string) (string, error)
 }
 type envelope struct {
 	Data  any       `json:"data,omitempty"`
@@ -201,12 +200,21 @@ func (s *Server) Handler() http.Handler {
 		all := s.Rules.Categories(false)
 		out := []model.RuleCategory{}
 		q := strings.ToLower(r.URL.Query().Get("q"))
+		if len(q) > 512 {
+			fail(w, 400, "invalid_query", "规则查询过长，请缩短名称或域名")
+			return
+		}
 		for _, c := range all {
-			if q != "" && !strings.Contains(strings.ToLower(c.Name+" "+c.Source+" "+c.Raw), q) {
+			if handleError(w, r.Context().Err()) {
+				return
+			}
+			if q != "" && !strings.Contains(strings.ToLower(c.Name+" "+c.Source), q) &&
+				!strings.Contains(c.Raw, q) && !strings.Contains(strings.ToLower(c.Raw), q) {
 				continue
 			}
 			c.Rules = nil
 			c.Raw = ""
+			c.Warnings = nil
 			out = append(out, c)
 		}
 		if q != "" {
@@ -340,8 +348,23 @@ func (s *Server) Handler() http.Handler {
 		}
 		respond(w, 200, settings)
 	})
+	mux.HandleFunc("GET /api/storage", func(w http.ResponseWriter, r *http.Request) {
+		usage, err := s.Store.Usage(r.Context())
+		if !handleError(w, err) {
+			respond(w, 200, usage)
+		}
+	})
+	mux.HandleFunc("POST /api/storage/compact", func(w http.ResponseWriter, r *http.Request) {
+		if !handleError(w, s.Scans.CompactStorage(r.Context())) {
+			respond(w, 200, map[string]bool{"compacted": true})
+		}
+	})
 	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		var settings model.Settings
+		current, err := s.Store.Settings()
+		if handleError(w, err) {
+			return
+		}
+		settings := model.Settings{TaskEventLimit: current.TaskEventLimit}
 		if !decode(w, r, &settings) {
 			return
 		}
@@ -367,7 +390,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "接口不存在") })
 	mux.Handle("/", webui.Handler())
-	return s.guard(mux)
+	return s.guard(apiBudgets(mux))
 }
 
 func (s *Server) guard(next http.Handler) http.Handler {
@@ -395,10 +418,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			fail(w, 403, "origin_denied", "不允许来自其他站点的请求")
 			return
 		}
-		if s.AccessHash != nil {
+		if s.VerifyAccess != nil {
 			user, password, ok := r.BasicAuth()
-			hash := sha256.Sum256([]byte(password))
-			if !ok || user != "castorice" || subtle.ConstantTimeCompare(hash[:], s.AccessHash[:]) != 1 {
+			if !ok || user != "castorice" || !s.VerifyAccess(password) {
 				w.Header().Set("WWW-Authenticate", `Basic realm="Castorice WebRuleAnalyzer", charset="UTF-8"`)
 				fail(w, 401, "access_required", "需要服务访问凭据")
 				return
@@ -487,7 +509,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.Scans.Task(job.TaskID); handleError(w, err) {
 		return
 	}
-	domains, err := s.Scans.Domains(job.TaskID)
+	domains, err := s.Scans.DomainsContext(r.Context(), job.TaskID)
 	if handleError(w, err) {
 		return
 	}
@@ -511,7 +533,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	result, err := exporter.Build(job, domains, categories)
+	result, err := exporter.BuildContext(r.Context(), job, domains, categories)
 	if errors.Is(err, exporter.ErrExportTooLarge) {
 		fail(w, 422, "export_too_large", err.Error())
 		return
@@ -569,7 +591,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		}
 		flusher.Flush()
 		last = revision
-		return true
+		return task.Active()
 	}
 	if !write() {
 		return
@@ -596,6 +618,10 @@ func decode(w http.ResponseWriter, r *http.Request, out any) bool {
 	return decodeLimit(w, r, out, 2<<20)
 }
 func decodeLimit(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
+	control := http.NewResponseController(w)
+	if control.SetReadDeadline(time.Now().Add(20*time.Second)) == nil {
+		defer control.SetReadDeadline(time.Time{})
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -623,7 +649,11 @@ func handleError(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, context.Canceled) {
+		return true
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		fail(w, 504, "operation_timeout", "操作超时，请稍后重试")
+	} else if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "not_found", "扫描任务不存在")
 	} else if errors.Is(err, scanner.ErrBusy) {
 		fail(w, 409, "scan_busy", err.Error())

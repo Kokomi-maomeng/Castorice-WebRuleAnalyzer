@@ -54,6 +54,7 @@ export function useScan(id: string, filter: RequestFilter) {
     let queued = false;
     let loadingStatus = false;
     let statusRevision = 0;
+    let lastStatusAt = Date.now();
     let fetchedQuery = "";
 
     function closeStream() {
@@ -117,6 +118,7 @@ export function useScan(id: string, filter: RequestFilter) {
     function update(t: ScanTask) {
       if (signal.aborted || terminal) return;
       statusRevision++;
+      lastStatusAt = Date.now();
       terminal = !active(t);
       setTask(t);
       setSyncingResults(terminal);
@@ -157,7 +159,11 @@ export function useScan(id: string, filter: RequestFilter) {
         requestRefresh();
     };
     const fallback = setInterval(() => {
-      if (stream.readyState !== EventSource.OPEN) void loadStatus();
+      if (
+        stream.readyState !== EventSource.OPEN ||
+        Date.now() - lastStatusAt >= 5000
+      )
+        void loadStatus();
       if (retry) requestRefresh();
     }, 3000);
     return () => {

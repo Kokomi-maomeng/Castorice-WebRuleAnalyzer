@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,7 +10,6 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"strings"
 )
 
 func ensureAccessPassword(path string) error {
@@ -31,7 +32,7 @@ func ensureAccessPassword(path string) error {
 	return err
 }
 
-func readAccessPassword(path string) (*[32]byte, error) {
+func loadAccessVerifier(path string) (func(string) bool, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -48,10 +49,23 @@ func readAccessPassword(path string) (*[32]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	value := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
-	if len(value) < 16 || len(value) > 1024 || strings.ContainsAny(value, "\x00\r\n") {
+	defer clear(raw)
+	value := bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
+	if len(value) < 16 || len(value) > 1024 || bytes.ContainsAny(value, "\x00\r\n") {
 		return nil, errors.New("访问密码文件须包含独立的一行密码（16 至 1024 字节）")
 	}
-	hash := sha256.Sum256([]byte(value))
-	return &hash, nil
+	// The verifier and its random key exist only for this service instance.
+	var key [32]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return nil, err
+	}
+	digest := func(value []byte) []byte {
+		mac := hmac.New(sha256.New, key[:])
+		_, _ = mac.Write(value)
+		return mac.Sum(nil)
+	}
+	expected := digest(value)
+	return func(candidate string) bool {
+		return len(candidate) <= 1024 && hmac.Equal(digest([]byte(candidate)), expected)
+	}, nil
 }

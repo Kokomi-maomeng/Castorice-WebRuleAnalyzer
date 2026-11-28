@@ -92,7 +92,9 @@ func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
 	defer disconnect()
 	tab, detach := chromedp.NewContext(allocator, chromedp.WithTargetID(id))
 	defer detach()
-	if err = chromedp.Run(tab, chromedp.Click(`a[href="/#/spa"]`, chromedp.ByQuery)); err != nil {
+	// Dispatch the real anchor action without relying on foreground window
+	// placement while other graphical browser checks run.
+	if err = chromedp.Run(tab, chromedp.Evaluate(`document.querySelector('a[href="/#/spa"]').click()`, nil)); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(func(task model.ScanTask) bool {

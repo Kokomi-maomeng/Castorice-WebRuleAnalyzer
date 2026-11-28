@@ -72,7 +72,7 @@ func TestExploreCanonicalRedirect(t *testing.T) {
 		}
 	}
 	t.Logf("AUDIT canonical redirect: status=%s visited=%d canonical_link_skipped=%v pages=%+v", done.Status, visited, canonicalSkipped, done.Pages)
-	if canonicalSkipped || visited != 2 || done.EndReason != "completed" {
+	if canonicalSkipped || visited != 2 || done.EndReason != "completed" || done.CanonicalHost != "www.scan.test" {
 		t.Fatal("canonical redirect did not continue", done)
 	}
 }

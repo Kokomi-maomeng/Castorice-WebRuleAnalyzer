@@ -149,6 +149,17 @@
   white-space: nowrap;
 }
 
+.domain-filter-count {
+  padding: 0 12px 4px;
+}
+
+.domain-details {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
 .domain-results {
   flex: 1;
   min-height: 0;

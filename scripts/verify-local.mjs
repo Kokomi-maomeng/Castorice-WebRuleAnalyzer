@@ -187,7 +187,7 @@ async function verify(name, fixturePort) {
     }
     await target.fill('');
     await page.getByRole('button', { name: '软件设置' }).click();
-    await page.getByRole('spinbutton', { name: '每页观察 / 秒' }).fill('1');
+    await page.getByRole('spinbutton', { name: '每页最长观察 / 秒' }).fill('1');
     await page.getByRole('button', { name: '保存设置' }).click();
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
     await page.getByRole('button', { name: '软件设置' }).click();
@@ -235,7 +235,7 @@ async function verify(name, fixturePort) {
     await zoom(100).waitFor();
 
     await page.getByRole('button', { name: '软件设置' }).click();
-    assert.equal(await page.getByRole('spinbutton', { name: '每页观察 / 秒' }).inputValue(), '1');
+    assert.equal(await page.getByRole('spinbutton', { name: '每页最长观察 / 秒' }).inputValue(), '1');
     await page.getByRole('button', { name: '关闭设置' }).click();
     await page.getByRole('button', { name: '网络诊断' }).click();
     const network = page.getByRole('dialog', { name: '网络诊断' });

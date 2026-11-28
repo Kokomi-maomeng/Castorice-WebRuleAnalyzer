@@ -29,17 +29,16 @@ type Options struct {
 	SaveExport                             func(string, string) (string, error)
 }
 type Service struct {
-	URL       string
-	Scans     *scanner.Manager
-	Store     *storage.Store
-	server    *http.Server
-	cancel    context.CancelFunc
-	done      chan error
-	once      sync.Once
-	rulesDone chan struct{}
-	dataLock  io.Closer
-	// AccessPasswordFile tells the operator where to find the password without logging it.
-	AccessPasswordFile string
+	URL              string
+	Scans            *scanner.Manager
+	Store            *storage.Store
+	server           *http.Server
+	cancel           context.CancelFunc
+	done             chan error
+	once             sync.Once
+	rulesDone        chan struct{}
+	dataLock         io.Closer
+	AccessConfigured bool
 }
 
 func Start(o Options) (*Service, error) {
@@ -99,17 +98,16 @@ func Start(o Options) (*Service, error) {
 	if o.PublicURL != "" {
 		base = o.PublicURL
 	}
-	var accessFile string
-	var accessHash *[32]byte
+	var verifyAccess func(string) bool
 	if needsAccess {
-		accessFile = o.AccessPasswordFile
+		accessFile := o.AccessPasswordFile
 		if accessFile == "" {
 			accessFile = filepath.Join(dataDir, "access-password")
 			if err = ensureAccessPassword(accessFile); err != nil {
 				return nil, err
 			}
 		}
-		accessHash, err = readAccessPassword(accessFile)
+		verifyAccess, err = loadAccessVerifier(accessFile)
 		if err != nil {
 			return nil, err
 		}
@@ -143,9 +141,9 @@ func Start(o Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	handler.SaveExport = o.SaveExport
-	handler.AccessHash = accessHash
+	handler.VerifyAccess = verifyAccess
 	server := &http.Server{Handler: handler.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
-	s := &Service{URL: base, Scans: scans, Store: store, server: server, cancel: cancel, done: make(chan error, 1), rulesDone: make(chan struct{}), dataLock: dataLock, AccessPasswordFile: accessFile}
+	s := &Service{URL: base, Scans: scans, Store: store, server: server, cancel: cancel, done: make(chan error, 1), rulesDone: make(chan struct{}), dataLock: dataLock, AccessConfigured: needsAccess}
 	go func() { defer close(s.rulesDone); rm.Run(ctx) }()
 	go func() { s.done <- server.Serve(listener) }()
 	started = true

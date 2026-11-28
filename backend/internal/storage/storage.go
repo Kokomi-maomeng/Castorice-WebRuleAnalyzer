@@ -13,7 +13,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-type Store struct{ DB *sql.DB }
+type Store struct {
+	DB   *sql.DB
+	path string
+}
 
 func Open(path string) (*Store, error) {
 	if _, err := PrepareDataDir(filepath.Dir(path)); err != nil {
@@ -27,7 +30,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{DB: db}
+	s := &Store{DB: db, path: path}
 	_, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY,started TEXT NOT NULL,status TEXT NOT NULL,payload BLOB NOT NULL);
  CREATE INDEX IF NOT EXISTS scans_started ON scans(started DESC);
@@ -44,25 +47,9 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	// A browser cannot survive a crashed server as an active task in history.
-	tasks, err := queryJSON[model.ScanTask](s.DB, `SELECT payload FROM scans WHERE status IN ('starting','running','stopping')`)
-	if err != nil {
+	if err = s.recoverInterrupted(); err != nil {
 		db.Close()
 		return nil, err
-	}
-	for _, task := range tasks {
-		if task.Active() {
-			now := time.Now().UTC()
-			task.Status = "failed"
-			task.RecordingPaused = false
-			task.EndReason = "service_interrupted"
-			task.Error = "上次服务退出，任务已中断"
-			task.EndedAt = &now
-			if err = s.Save(task, nil, nil, nil); err != nil {
-				db.Close()
-				return nil, err
-			}
-		}
 	}
 	return s, nil
 }
@@ -113,6 +100,14 @@ func (s *Store) Save(task model.ScanTask, requests []model.NetworkRequest, domai
 			return err
 		}
 	}
+	if task.EventRetention != nil && *task.EventRetention > 0 && len(events) > 0 {
+		first := events[len(events)-1].ID - int64(*task.EventRetention) + 1
+		if first > 1 {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM events WHERE task_id=? AND id<?`, task.ID, first); err != nil {
+				return err
+			}
+		}
+	}
 	return tx.Commit()
 }
 
@@ -146,7 +141,10 @@ func (s *Store) ListScans(limit int) ([]model.ScanTask, error) {
 	return out, rows.Err()
 }
 func (s *Store) Domains(id string) ([]model.DomainRecord, error) {
-	return queryJSON[model.DomainRecord](s.DB, `SELECT payload FROM domains WHERE task_id=? ORDER BY host`, id)
+	return s.DomainsContext(context.Background(), id)
+}
+func (s *Store) DomainsContext(ctx context.Context, id string) ([]model.DomainRecord, error) {
+	return queryJSONContext[model.DomainRecord](ctx, s.DB, `SELECT payload FROM domains WHERE task_id=? ORDER BY host`, id)
 }
 func (s *Store) Events(id string, after int64) ([]model.Event, error) {
 	if after <= 0 {
@@ -202,7 +200,11 @@ func (s *Store) Requests(id string, f RequestFilter) ([]model.NetworkRequest, in
 }
 
 func queryJSON[T any](db *sql.DB, query string, args ...any) ([]T, error) {
-	rows, err := db.Query(query, args...)
+	return queryJSONContext[T](context.Background(), db, query, args...)
+}
+
+func queryJSONContext[T any](ctx context.Context, db *sql.DB, query string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

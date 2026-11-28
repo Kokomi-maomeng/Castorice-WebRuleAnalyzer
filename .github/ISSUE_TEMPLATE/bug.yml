@@ -1,0 +1,24 @@
+name: 功能或显示问题
+description: 报告界面、采集、部署或导出的实际问题
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      placeholder: 填写标题栏显示的版本
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 使用环境
+      description: 请写明操作系统、桌面或网页入口、浏览器版本，以及是否使用 Docker 或反向代理。
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: 操作步骤和结果
+      description: 请写出可复现步骤、实际结果和预期结果。用保留域或脱敏素材，省略密码、API 密钥、账号资料、真实访问地址和数据库。安全问题使用 GitHub 私密报告。
+    validations:
+      required: true

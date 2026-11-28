@@ -1,21 +1,21 @@
-# Castorice-WebRuleAnalyzer v2.2
+# Castorice-WebRuleAnalyzer v2.3
 
 Web 分流规则分析器。输入网址，用独立 Chrome / Edge / Chromium 采集实际网络请求，查看域名与规则命中，导出 Clash/Mihomo、Rule Provider 或 sing-box 规则。
 
 ## 下载与运行
 
-Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRuleAnalyzer.exe`**，需要 Edge WebView2 Runtime 和 Chrome、Edge 或 Chromium。发行页提供 Windows x64、Linux x64、Docker x64、macOS Intel 和 Apple 芯片包，以及各包的 SHA-256。 [v2.2 发行页](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/releases/tag/v2.2)
+Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRuleAnalyzer.exe`**，需要 Edge WebView2 Runtime 和 Chrome、Edge 或 Chromium。发行页提供 Windows x64、Linux x64、Docker x64、macOS Intel 和 Apple 芯片包，以及各包的 SHA-256。 [最新发行版](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/releases/latest)
 
-软件数据存于 EXE 旁的 `data/`，导出文件存于 `exports/`。先关闭旧版再备份并迁移这两个目录。跨电脑迁移前请确认新电脑也具备系统组件和目录权限。 [用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md)
+换电脑时，先安装新电脑所需的浏览器和系统组件，退出旧程序，再把便携版的 `data/` 和 `exports/` 备份并复制到新解压的目录。可在全新目录直接开始使用。Windows、Linux、macOS 与 Docker 使用同一工作区。无可用图形会话时，自行交互置灰，快速与深度模式可继续使用。 [用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md)
 
 ## 工作区功能
 
 - 扫描历史支持直接打开、快速检索、范围选择和单条删除。完成状态与时间在同一行，弹窗退出后打开选中的记录。
-- 观察域名支持搜索、排序和范围选择。焦点在域名或导出预览条目中时，按 Ctrl+A（macOS 上为 ⌘A）可选中当前筛选的全部条目。文字输入和编辑框使用系统全选行为。
+- 观察域名支持搜索、排序和范围选择。域名栏全选按钮与 Ctrl+A（macOS 上为 ⌘A）均按当前筛选操作。文字输入和编辑框使用系统全选行为。
 - 导出范围与输出格式均可直接单选。条目可整行勾选，文件内容可按行分页或完整显示，也可点击页签旁的铅笔编辑后复制或保存。
-- 软件设置依次显示浏览器与会话、扫描参数、外观、日志和导出。标题栏可以打开规则库、扫描历史或网络诊断，也提供缩放与恢复 100%。
+- 软件设置包含浏览器与会话、扫描参数、外观、日志、存储和导出。标题栏可以打开规则库、扫描历史或网络诊断。浏览器支持页面内缩放时可使用标题栏控件，其余可使用浏览器自带缩放。
 
-[历次更新](CHANGELOG.md) · [历版验收记录](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/tree/main/docs)
+[历次更新](CHANGELOG.md) · [历版验收记录](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/main/docs/README.md)
 
 ## 操作
 
@@ -26,6 +26,15 @@ Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRul
 5. 选择域名，预览并导出。默认使用「抓取结果」和精确 DOMAIN。选择「抓取结果+开源规则库」后可直接搜索已有分类，只有本地暂无可用分类时才会提示下载。「重置工作区」可开始一轮新的工作，历史记录可在标题栏重新打开。
 
 规则原文中保留全部条目；自动匹配和转换支持 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD。IP、进程、逻辑、正则等保留在原文中，不伪装成域名。v2fly 原文保留 include，域名匹配使用经过有界递归解析的规则。
+
+## 浏览器与部署位置
+
+| 使用场景 | 浏览器 |
+| --- | --- |
+| 打开工作区 | Windows 桌面用 WebView2，Linux 桌面用 WebKitGTK。网页入口可用近期 Chrome、Edge、Firefox 或 Safari。 |
+| 执行采集 | 由运行服务的电脑或容器启动 Chrome、Edge 或 Chromium。在远程网页选择自行交互时，受控窗口在服务端打开。 |
+
+网页构建目标为 Chrome / Edge 111、Firefox 114、Safari / iOS 16.4 起。建议使用仍接收安全更新的版本，实际通过验收的环境见测试报告。缺少 CSS `zoom` 的浏览器保留浏览器菜单中的缩放。 [Vite 构建目标](https://vite.dev/config/build-options.html#build-target) · [本版实测](docs/TEST-REPORT.md)
 
 ## 规则来源
 
@@ -46,6 +55,8 @@ chmod +x castorice start.sh
 ./start.sh
 # 或启动服务而不打开网页
 ./castorice --server --no-open --listen 127.0.0.1:19110 --data-dir ./data
+# 检查浏览器能否在当前环境中启动并启用沙箱
+./castorice --doctor --data-dir ./data
 ```
 
 在图形会话下，以普通用户运行 `./start.sh` 或 `./castorice --desktop` 可打开原生窗口。Linux 网页和桌面沿用 Windows 的界面与操作。能否使用自行交互取决于采集服务所在机器能否打开图形浏览器。系统服务应采用专用普通用户并启用 Chromium 沙箱。备份 Linux 数据时保留目录所有者及 `0700` 权限，Windows 与 Linux 均可继续读取既有历史和设置。 [Linux 服务与反向代理说明](deploy/README.md)
@@ -68,6 +79,8 @@ Apple 芯片选择 macos-arm64，Intel 选择 macos-amd64。安装 Chrome、Edge
 docker compose up -d --build
 # 浏览器访问 http://127.0.0.1:19110，用户名为 castorice
 docker compose exec -T analyzer cat /data/access-password
+# 可选，输出浏览器预检结果
+docker compose exec -T analyzer castorice --doctor --data-dir /data
 ```
 
 Compose 默认发布到宿主机回环地址，持久卷保存数据和首次生成的密码。用 `CASTORICE_PORT` 同时调整宿主端口及所需的精确来源。旧部署通过 `docker compose -p 原项目名` 沿用旧卷。停止旧版并备份后，可用同一项目的新配置运行 `docker compose -p 原项目名 run --rm --no-deps --entrypoint chmod analyzer 700 /data`，再启动新容器。
@@ -100,13 +113,13 @@ cd ../backend && CGO_ENABLED=0 go build -trimpath -o castorice ./cmd/castorice
 
 `verify-local.mjs` 使用已构建的前端、安装好的 Playwright 浏览器和采集浏览器，自动启动隔离测试站、临时服务和数据库，并将 JSON 报告写入 `.runtime/`。上游检查通过显式开关启用。服务限制私网地址、IANA 特殊用途范围和云平台内部地址，管理员可用 `--deny-cidr` 增加组织范围。
 
-[测试报告](docs/TEST-REPORT.md) · [发布流程模板](docs/RELEASE-WORKFLOW.md) · [架构与安全边界](docs/ARCHITECTURE.md)
+[测试报告](docs/TEST-REPORT.md) · [发布流程模板](docs/RELEASE-WORKFLOW.md) · [架构、安全边界与 API](docs/ARCHITECTURE.md) · [贡献指南](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/main/CONTRIBUTING.md) · [私密安全报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/security/advisories/new)
 
 ## 边界
 
 - 这是受控标签页的 CDP 网络事件采集，不是系统 PCAP；失败请求也会记录。新标签页、独立 Worker、登录后功能和未操作流程的覆盖有限。扫描通过不证明整个应用完整覆盖。
-- 不保存请求头、Cookie、认证信息或正文；URL 查询值脱敏。任意业务路径仍可能敏感，请妥善保管自己的历史与导出文件。
-- 浏览器采集通过 HTTP(S) 与 WebSocket 保护代理，采集进程禁用 QUIC。独立网络诊断可检查 Alt-Svc、实际协商的 QUIC/HTTP/3 和响应状态。
+- 不读取或保存请求头、Cookie 和正文。展示与持久化的 URL 会屏蔽查询值、片段中的敏感信息和非网页载荷。任意业务路径仍可能敏感，请妥善保管历史与导出。
+- 浏览器采集通过 HTTP(S) 与 WebSocket 保护代理，采集进程禁用 QUIC。独立网络诊断会显示选定 TCP 路径、Alt-Svc 和原站 HTTP/3 探测结果。
 - 系统 DNS 含已知 Fake-IP 且其余均为公网地址时，自动模式使用固定 Cloudflare HTTPS DNS 重新验证公网地址；真实私网及其与公网混合的答案继续拒绝。不修改系统网络配置。
 - Windows 包没有代码签名。未在全新无 WebView2 的 Windows 10/11 安装上实测；第三方登录、支付等流程未执行。
 - 历史保存当时的匹配，重新匹配使用当前规则库。「清理规则库」保留自动更新开关，已开启的来源会重新下载。

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/domain"
 )
@@ -190,15 +191,43 @@ func InternalHost(host string) bool {
 
 var longSecret = regexp.MustCompile(`^[A-Za-z0-9_\-=+.]{48,}$`)
 var secretPath = regexp.MustCompile(`(?i)^(token|access_token|auth|reset|secret|session|password)$`)
-var urlInText = regexp.MustCompile(`https?://[^\s<>"']+`)
+var urlInText = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"']+`)
+var opaqueInText = regexp.MustCompile(`(?i)\b(?:data|javascript|mailto|tel|sms|blob|file|filesystem):`)
+
+const maxRecordedURL = 8192
+const omittedURL = "[地址已省略]"
+
+func recordableURL(raw string) *url.URL {
+	if len(raw) > maxRecordedURL || !utf8.ValidString(raw) {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.Opaque != "" {
+		return nil
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	switch u.Scheme {
+	case "http", "https", "ws", "wss":
+		return u
+	default:
+		return nil
+	}
+}
 
 // Every query value is redacted, rather than relying on an incomplete token name
 // list. Bodies, cookies and headers are never part of our data model.
 func RedactURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "[无效 URL]"
+	if raw == "" {
+		return ""
 	}
+	u := recordableURL(raw)
+	if u == nil {
+		return omittedURL
+	}
+	return redactParsedURL(u)
+}
+
+func redactParsedURL(u *url.URL) string {
 	u.User = nil
 	u.Fragment = ""
 	query := u.Query()
@@ -216,13 +245,27 @@ func RedactURL(raw string) string {
 	}
 	u.Path = strings.Join(parts, "/")
 	u.RawPath = ""
-	return u.String()
+	safe := u.String()
+	if len(safe) > maxRecordedURL {
+		return omittedURL
+	}
+	return safe
 }
 
 func RedactText(raw string) string {
+	// Opaque addresses can contain unescaped spaces and newlines. Discard the
+	// remainder of that message instead of guessing where the payload ends.
+	if start := opaqueInText.FindStringIndex(raw); start != nil {
+		raw = raw[:start[0]] + omittedURL
+	}
 	raw = urlInText.ReplaceAllStringFunc(raw, RedactURL)
+	raw = strings.ToValidUTF8(raw, "�")
 	if len(raw) > 2000 {
-		raw = raw[:2000] + "…"
+		end := 2000 - len("…")
+		for !utf8.RuneStart(raw[end]) {
+			end--
+		}
+		raw = raw[:end] + "…"
 	}
 	return raw
 }
@@ -230,12 +273,15 @@ func RedactText(raw string) string {
 // Hash routes are page identities, but ordinary fragments may be credentials.
 // Preserve only route-shaped fragments and apply query/path redaction inside.
 func RedactPageURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "[无效 URL]"
+	if raw == "" {
+		return ""
+	}
+	u := recordableURL(raw)
+	if u == nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return omittedURL
 	}
 	fragment := u.Fragment
-	base := RedactURL(raw)
+	base := redactParsedURL(u)
 	prefix := ""
 	if strings.HasPrefix(fragment, "!/") {
 		prefix = "!"
@@ -244,7 +290,9 @@ func RedactPageURL(raw string) string {
 	if strings.HasPrefix(fragment, "/") {
 		route := RedactURL("https://route.invalid" + fragment)
 		route = strings.TrimPrefix(route, "https://route.invalid")
-		return base + "#" + prefix + route
+		if route != omittedURL && base != omittedURL && len(base)+len(route)+len(prefix)+1 <= maxRecordedURL {
+			return base + "#" + prefix + route
+		}
 	}
 	return base
 }

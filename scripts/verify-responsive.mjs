@@ -130,7 +130,7 @@ export async function verifyResponsive(page, output) {
   const cases = [
     [1920, 1080, 0], [1280, 720, 0], [1024, 600, 0],
     [667, 375, 0], [390, 844, 0], [320, 568, 0],
-    [1100, 720, 5], [390, 844, 3], [1024, 600, -4],
+    [1100, 720, 5], [640, 360, 5], [390, 844, 3], [1024, 600, -4],
   ];
   const main = page.getByRole('main', { name: '扫描工作区' });
   for (const [width, height, zoom] of cases) {
@@ -169,10 +169,10 @@ export async function verifyResponsive(page, output) {
       await close(page, open).click();
       const panel = dialog(page, title);
       await panel.waitFor();
+      await reachable(close(panel, action));
       const bounds = await panel.boundingBox();
       assert(bounds.x >= -1 && bounds.y >= -1 && bounds.x + bounds.width <= width + 1 &&
         bounds.y + bounds.height <= height + 1, 'Dialog fits: ' + JSON.stringify({ title, width, height, bounds }));
-      await reachable(close(panel, action));
       if (title === '预览与导出规则') {
         await panel.getByRole('tab', { name: '文件内容' }).click();
         await reachable(close(panel, '编辑文件内容'));

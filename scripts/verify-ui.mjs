@@ -60,7 +60,7 @@ try {
  await page.getByRole('button', { name: '软件设置', exact: true }).click();
  const config = page.getByRole('dialog', { name: '软件设置' });
  await config.waitFor();
- assert(await config.getByLabel('每页观察 / 秒').isVisible());
+ assert(await config.getByLabel('每页最长观察 / 秒').isVisible());
  assert.equal(await config.getByLabel('探索深度').count(), 0);
  await config.getByRole('tab', { name: '深度', exact: true }).click();
  assert(await config.getByLabel('探索深度').isVisible());
