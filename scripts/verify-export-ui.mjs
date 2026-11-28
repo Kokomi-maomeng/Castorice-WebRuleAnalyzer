@@ -94,7 +94,7 @@ try {
  assert.equal(await page.getByRole('button', { name: '导出设置', exact: true }).getAttribute('aria-expanded'), 'true');
  assert.equal(await page.getByRole('checkbox', { name: /^导出 DOMAIN/ }).count(), 30);
  report.real.previewEntries = latest.entries.length;
- assert(latest.entries.length > 500 && latest.entries.some(entry => entry.value === 'facebook.com'), 'real category content missing');
+ assert(latest.entries.length > 500 && latest.entries.some(entry => entry.rule_value === 'facebook.com'), 'real category content missing');
  const first = (await page.getByRole('checkbox', { name: /^导出 DOMAIN/ }).first().getAttribute('aria-label'));
  await page.getByRole('checkbox', { name: '选择本页', exact: true }).click();
  await ready();

@@ -310,7 +310,11 @@ async function verify(name, fixturePort) {
     await checkbox.click();
     await page.keyboard.press('Meta+a');
     assert(await checkbox.isChecked(), 'Command+A selects the domains when focus is in the list');
-    await row.getByText(/次 ·/).click();
+    const details = row.getByText(/次 ·/);
+    await details.scrollIntoViewIfNeeded();
+    const detailsBounds = await details.boundingBox();
+    assert(detailsBounds, 'Domain metadata is visible');
+    await page.mouse.click(detailsBounds.x + detailsBounds.width / 2, detailsBounds.y + detailsBounds.height / 2);
     assert.equal(await page.getByRole('textbox', { name: '精确主机' }).inputValue(), 'scan.test');
     await page.getByRole('tab', { name: '抓取流程' }).click();
     const recent = page.getByRole('region', { name: '最近采集事件' });
