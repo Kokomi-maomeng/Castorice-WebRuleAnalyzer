@@ -13,6 +13,7 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import AppTitleBar from "../components/AppTitleBar";
+import PageFind from "../components/PageFind";
 import ScanControls from "../components/ScanControls";
 import DomainPanel from "../components/DomainPanel";
 import AnalysisPanel from "../components/AnalysisPanel";
@@ -79,6 +80,7 @@ export default function App() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, notify] = useState("");
   const [dialog, setDialog] = useState("");
+  const [findRequest, requestFind] = useState(0);
   const pendingHistory = useRef<ScanTask>(undefined);
   function openDialog(name: string) {
     setDialog(name);
@@ -311,6 +313,7 @@ export default function App() {
           maxZoom={maxZoom}
           zoomSupported={zoomSupported}
           onZoom={changeZoom}
+          onFind={() => requestFind((value) => value + 1)}
           onLibrary={() => openLibrary()}
           onHistory={() => openDialog("history")}
           onNetwork={() => openDialog("network")}
@@ -551,6 +554,7 @@ export default function App() {
           sx={{ pointerEvents: "none" }}
         />
       </Box>
+      <PageFind request={findRequest} zoom={zoom} />
     </ThemeProvider>
   );
 }

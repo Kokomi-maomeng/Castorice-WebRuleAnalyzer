@@ -134,6 +134,7 @@ export interface TaskEvent {
   message: string;
 }
 export interface RuleSource {
+  archived_on?: string;
   auto_update: boolean;
   checked_at?: string;
   remote_version?: string;

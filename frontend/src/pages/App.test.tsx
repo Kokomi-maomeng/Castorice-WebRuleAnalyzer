@@ -438,7 +438,9 @@ it("在软件设置切换各模式参数，从标题栏单独打开网络诊断"
   fireEvent.click(panel.getByRole("tab", { name: "自行交互" }));
   expect(panel.getByLabelText("最多页面")).toBeInTheDocument();
   expect(panel.queryByLabelText("每页最长观察 / 秒")).toBeNull();
-  expect(panel.queryByLabelText("显示受控浏览器")).toBeNull();
+  await waitFor(() =>
+    expect(panel.queryByLabelText("显示受控浏览器")).toBeNull(),
+  );
   expect(
     panel.queryByRole("button", { name: "查看显示受控浏览器说明" }),
   ).toBeNull();

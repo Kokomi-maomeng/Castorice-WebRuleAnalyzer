@@ -31,10 +31,17 @@ type Manager struct {
 	wake       chan struct{}
 }
 
+const (
+	v2flyRepo       = "v2fly/domain-list-community"
+	metaRepo        = "MetaCubeX/meta-rules-dat"
+	blackmatrixRepo = "blackmatrix7/ios_rule_script"
+)
+
 func defaults() []model.RuleSource {
 	return []model.RuleSource{
-		{ID: "blackmatrix7", Name: "blackmatrix7 / ios_rule_script", Repository: "https://github.com/blackmatrix7/ios_rule_script", License: "GPL-2.0（另见上游声明）", Status: "not_initialized"},
-		{ID: "v2fly", Name: "v2fly / domain-list-community", Repository: "https://github.com/v2fly/domain-list-community", License: "MIT", Status: "not_initialized"},
+		{ID: "v2fly", Name: "v2fly / domain-list-community", Repository: "https://github.com/" + v2flyRepo, License: "MIT", Status: "not_initialized"},
+		{ID: "metacubex", Name: "MetaCubeX / meta-rules-dat", Repository: "https://github.com/" + metaRepo, License: "GPL-3.0", Status: "not_initialized"},
+		{ID: "blackmatrix7", Name: "blackmatrix7 / ios_rule_script", Repository: "https://github.com/" + blackmatrixRepo, License: "GPL-2.0（另见上游声明）", ArchivedOn: "2026-11-28", Status: "not_initialized"},
 	}
 }
 
@@ -62,6 +69,11 @@ func NewManager(store *storage.Store, options ...Option) (*Manager, error) {
 		return nil, err
 	}
 	for _, s := range saved {
+		base, known := m.sources[s.ID]
+		if !known {
+			continue
+		}
+		s.Name, s.Repository, s.License, s.ArchivedOn = base.Name, base.Repository, base.License, base.ArchivedOn
 		if s.Status == "syncing" {
 			if s.Version == "" {
 				s.Status = "not_initialized"
@@ -78,6 +90,9 @@ func NewManager(store *storage.Store, options ...Option) (*Manager, error) {
 		return nil, err
 	}
 	for _, c := range categories {
+		if _, known := m.sources[c.Source]; !known {
+			continue
+		}
 		c.Broad = Broad(c.Name)
 		valid := true
 		for _, r := range c.Rules {
@@ -102,10 +117,9 @@ func (m *Manager) Sources() []model.RuleSource {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := []model.RuleSource{}
-	for _, s := range m.sources {
-		out = append(out, s)
+	for _, s := range defaults() {
+		out = append(out, m.sources[s.ID])
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 func (m *Manager) Categories(loadedOnly bool) []model.RuleCategory {
@@ -156,6 +170,7 @@ type treeEntry struct {
 	Path string `json:"path"`
 	Type string `json:"type"`
 	SHA  string `json:"sha"`
+	Size int64  `json:"size"`
 }
 type treeResponse struct {
 	SHA       string      `json:"sha"`
@@ -179,8 +194,12 @@ func (m *Manager) tree(ctx context.Context, repo, ref string, recursive bool) (t
 	return t, err
 }
 
-func (m *Manager) commit(ctx context.Context, repo string) (string, error) {
-	b, err := m.fetch(ctx, "https://api.github.com/repos/"+repo+"/commits?per_page=1", 1<<20)
+func (m *Manager) commit(ctx context.Context, repo, branch string) (string, error) {
+	address := "https://api.github.com/repos/" + repo + "/commits?per_page=1"
+	if branch != "" {
+		address += "&sha=" + url.QueryEscape(branch)
+	}
+	b, err := m.fetch(ctx, address, 1<<20)
 	if err != nil {
 		return "", err
 	}
@@ -191,6 +210,15 @@ func (m *Manager) commit(ctx context.Context, repo string) (string, error) {
 		return "", errors.New("无法读取上游 Commit")
 	}
 	return list[0].SHA, nil
+}
+
+func (m *Manager) sourceCommit(ctx context.Context, source model.RuleSource) (string, error) {
+	repo := strings.TrimPrefix(source.Repository, "https://github.com/")
+	branch := ""
+	if repo == metaRepo {
+		branch = "meta"
+	}
+	return m.commit(ctx, repo, branch)
 }
 
 func Broad(name string) bool {
@@ -223,28 +251,19 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 		return errors.New("未知规则源")
 	}
 	var categories []model.RuleCategory
-	var version string
-	var err error
-	if id == "blackmatrix7" {
-		categories, version, err = m.syncBlackmatrix(ctx)
-	} else {
-		categories, version, err = m.syncV2fly(ctx)
+	version, err := m.sourceCommit(ctx, source)
+	if err == nil {
+		switch id {
+		case "v2fly":
+			categories, err = m.syncV2fly(ctx, version)
+		case "metacubex":
+			categories, err = m.syncMetaCubeX(ctx, version)
+		case "blackmatrix7":
+			categories, err = m.syncBlackmatrix(ctx, version)
+		}
 	}
 	if err == nil {
-		repo := "v2fly/domain-list-community"
-		if id == "blackmatrix7" {
-			repo = "blackmatrix7/ios_rule_script"
-		}
-		var license []byte
-		license, err = m.fetch(ctx, "https://raw.githubusercontent.com/"+repo+"/"+version+"/LICENSE", 128<<10)
-		validLicense := id == "blackmatrix7" && strings.Contains(string(license), "GNU GENERAL PUBLIC LICENSE") && strings.Contains(string(license), "Version 2") || id == "v2fly" && strings.Contains(string(license), "MIT License") && strings.Contains(string(license), "Permission is hereby granted")
-		if err == nil && !validLicense {
-			err = errors.New("上游许可证类型发生变化或内容无效，请核对后更新适配器")
-		}
-		if err == nil {
-			source.LicenseText = string(license)
-			source.LicenseURL = "https://github.com/" + repo + "/blob/" + version + "/LICENSE"
-		}
+		source.LicenseText, source.LicenseURL, err = m.sourceLicense(ctx, source, version)
 	}
 	if err != nil {
 		m.mu.Lock()
@@ -293,6 +312,35 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 	m.mu.Unlock()
 	return nil
 }
+
+func (m *Manager) sourceLicense(ctx context.Context, source model.RuleSource, version string) (string, string, error) {
+	repo := strings.TrimPrefix(source.Repository, "https://github.com/")
+	var header, marker string
+	switch repo {
+	case v2flyRepo:
+		header, marker = "MIT License", "Permission is hereby granted"
+	case blackmatrixRepo:
+		header, marker = "GNU GENERAL PUBLIC LICENSE", "Version 2"
+	case metaRepo:
+		// The generated meta branch contains datasets. The project license lives
+		// on its source branch and is pinned independently for later inspection.
+		var err error
+		version, err = m.commit(ctx, repo, "")
+		if err != nil {
+			return "", "", err
+		}
+		header, marker = "GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007"
+	}
+	raw, err := m.fetch(ctx, "https://raw.githubusercontent.com/"+repo+"/"+version+"/LICENSE", 128<<10)
+	if err != nil {
+		return "", "", err
+	}
+	license := string(raw)
+	if !strings.Contains(license, header) || !strings.Contains(license, marker) {
+		return "", "", errors.New("上游许可证类型发生变化或内容无效，请核对后更新适配器")
+	}
+	return license, source.Repository + "/blob/" + version + "/LICENSE", nil
+}
 func (m *Manager) fail(s model.RuleSource, err error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -303,19 +351,14 @@ func (m *Manager) fail(s model.RuleSource, err error) error {
 	return err
 }
 
-func (m *Manager) syncBlackmatrix(ctx context.Context) ([]model.RuleCategory, string, error) {
-	repo := "blackmatrix7/ios_rule_script"
-	version, err := m.commit(ctx, repo)
-	if err != nil {
-		return nil, "", err
-	}
+// Walk only the relevant directories. A recursive query on the entire repo
+// can be truncated even if the rules directory itself is small.
+func (m *Manager) subtree(ctx context.Context, repo, version string, segments []string, recursive bool) (treeResponse, error) {
 	tree, err := m.tree(ctx, repo, version, false)
 	if err != nil {
-		return nil, "", err
+		return treeResponse{}, err
 	}
-	// Discover the current subtree instead of treating a recursive whole-repo
-	// response (which may be truncated) as a complete rules index.
-	for _, segment := range []string{"rule", "Clash"} {
+	for i, segment := range segments {
 		sha := ""
 		for _, entry := range tree.Tree {
 			if entry.Path == segment && entry.Type == "tree" {
@@ -324,12 +367,20 @@ func (m *Manager) syncBlackmatrix(ctx context.Context) ([]model.RuleCategory, st
 			}
 		}
 		if sha == "" {
-			return nil, "", fmt.Errorf("上游目录结构改变：未找到 %s，未替换已有缓存", segment)
+			return treeResponse{}, fmt.Errorf("上游目录结构改变：未找到 %s，未替换已有缓存", segment)
 		}
-		tree, err = m.tree(ctx, repo, sha, segment == "Clash")
+		tree, err = m.tree(ctx, repo, sha, recursive && i == len(segments)-1)
 		if err != nil {
-			return nil, "", err
+			return treeResponse{}, err
 		}
+	}
+	return tree, nil
+}
+
+func (m *Manager) syncBlackmatrix(ctx context.Context, version string) ([]model.RuleCategory, error) {
+	tree, err := m.subtree(ctx, blackmatrixRepo, version, []string{"rule", "Clash"}, true)
+	if err != nil {
+		return nil, err
 	}
 	out := []model.RuleCategory{}
 	seen := map[string]bool{}
@@ -343,7 +394,7 @@ func (m *Manager) syncBlackmatrix(ctx context.Context) ([]model.RuleCategory, st
 		out = append(out, c)
 	}
 	if len(out) == 0 {
-		return nil, "", errors.New("没有发现可用的 classical YAML 分类")
+		return nil, errors.New("没有发现可用的 classical YAML 分类")
 	}
 	// Cache every indexed YAML, with bounded concurrency. Unchanged blobs are
 	// reused, while all provenance is advanced to this atomic source snapshot.
@@ -402,16 +453,16 @@ func (m *Manager) syncBlackmatrix(ctx context.Context) ([]model.RuleCategory, st
 	close(jobs)
 	wg.Wait()
 	if firstError != nil {
-		return nil, "", firstError
+		return nil, firstError
 	}
 	if ctx.Err() != nil {
-		return nil, "", ctx.Err()
+		return nil, ctx.Err()
 	}
-	return out, version, nil
+	return out, nil
 }
 
 func (m *Manager) downloadBlackmatrix(ctx context.Context, c model.RuleCategory) (model.RuleCategory, error) {
-	b, err := m.fetch(ctx, "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/"+c.Version+"/"+c.Path, MaxFileBytes)
+	b, err := m.fetch(ctx, "https://raw.githubusercontent.com/"+blackmatrixRepo+"/"+c.Version+"/"+c.Path, MaxFileBytes)
 	if err != nil {
 		return c, err
 	}
@@ -429,19 +480,14 @@ func (m *Manager) downloadBlackmatrix(ctx context.Context, c model.RuleCategory)
 	return c, nil
 }
 
-func (m *Manager) syncV2fly(ctx context.Context) ([]model.RuleCategory, string, error) {
-	repo := "v2fly/domain-list-community"
-	version, err := m.commit(ctx, repo)
+func (m *Manager) syncV2fly(ctx context.Context, version string) ([]model.RuleCategory, error) {
+	archive, err := m.fetch(ctx, "https://codeload.github.com/"+v2flyRepo+"/tar.gz/"+version, 20<<20)
 	if err != nil {
-		return nil, "", err
-	}
-	archive, err := m.fetch(ctx, "https://codeload.github.com/"+repo+"/tar.gz/"+version, 20<<20)
-	if err != nil {
-		return nil, version, err
+		return nil, err
 	}
 	zipped, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
-		return nil, "", errors.New("上游未返回有效 gzip 快照")
+		return nil, errors.New("上游未返回有效 gzip 快照")
 	}
 	defer zipped.Close()
 	archiveLimit := &io.LimitedReader{R: zipped, N: (64 << 20) + 1}
@@ -453,53 +499,53 @@ func (m *Manager) syncV2fly(ctx context.Context) ([]model.RuleCategory, string, 
 			break
 		}
 		if e != nil {
-			return nil, "", e
+			return nil, e
 		}
 		parts := strings.Split(header.Name, "/")
 		if header.Typeflag != tar.TypeReg || len(parts) != 3 || parts[1] != "data" || !validName(parts[2]) {
 			continue
 		}
 		if header.Size > MaxFileBytes || header.Size < 0 {
-			return nil, "", errors.New("源码快照中存在过大的规则文件")
+			return nil, errors.New("源码快照中存在过大的规则文件")
 		}
 		content, e := io.ReadAll(io.LimitReader(reader, MaxFileBytes+1))
 		if e != nil {
-			return nil, "", e
+			return nil, e
 		}
 		files[parts[2]] = content
 		if len(files) > 6000 {
-			return nil, "", errors.New("源码快照分类数超过限制")
+			return nil, errors.New("源码快照分类数超过限制")
 		}
 	}
 	if _, err := io.Copy(io.Discard, archiveLimit); err != nil {
-		return nil, version, fmt.Errorf("规则源码快照不完整：%w", err)
+		return nil, fmt.Errorf("规则源码快照不完整：%w", err)
 	}
 	if archiveLimit.N <= 1 {
-		return nil, version, errors.New("解压后的规则源码快照超过大小限制")
+		return nil, errors.New("解压后的规则源码快照超过大小限制")
 	}
 	if len(files) == 0 {
-		return nil, "", errors.New("未找到 data 目录，保留已有缓存")
+		return nil, errors.New("未找到 data 目录，保留已有缓存")
 	}
 	parser, err := NewDLCParser(files, "v2fly", version)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	out := []model.RuleCategory{}
 	for _, name := range parser.Names() {
 		if err := ctx.Err(); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		entries, warnings, e := parser.ParseContext(ctx, name)
 		if ctx.Err() != nil {
-			return nil, "", ctx.Err()
+			return nil, ctx.Err()
 		}
 		if e != nil {
-			return nil, version, fmt.Errorf("v2fly 分类 %s 转换失败，保留已有缓存：%w", name, e)
+			return nil, fmt.Errorf("v2fly 分类 %s 转换失败，保留已有缓存：%w", name, e)
 		}
 		c := model.RuleCategory{ID: "v2fly:" + name, Name: name, Source: "v2fly", Version: version, Path: "data/" + name, Raw: string(files[name]), Format: "text", Loaded: true, Rules: entries, RuleCount: len(entries), Broad: Broad(name), Warnings: warnings}
 		out = append(out, c)
 	}
-	return out, version, nil
+	return out, nil
 }
 
 func (m *Manager) Load(ctx context.Context, id string) (model.RuleCategory, error) {
@@ -522,7 +568,7 @@ func (m *Manager) Load(ctx context.Context, id string) (model.RuleCategory, erro
 		// v1.1 caches contain parsed entries but no original text. Fetch the
 		// exact historical file without changing its parsed rules or snapshot.
 		var raw []byte
-		raw, err = m.fetch(ctx, "https://raw.githubusercontent.com/v2fly/domain-list-community/"+c.Version+"/"+c.Path, MaxFileBytes)
+		raw, err = m.fetch(ctx, "https://raw.githubusercontent.com/"+v2flyRepo+"/"+c.Version+"/"+c.Path, MaxFileBytes)
 		if err == nil {
 			c.Raw = string(raw)
 			c.Format = "text"

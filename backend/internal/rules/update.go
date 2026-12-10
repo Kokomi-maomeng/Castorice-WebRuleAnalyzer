@@ -84,11 +84,7 @@ func (m *Manager) Check(ctx context.Context, id string) (model.RuleSource, error
 	if !ok {
 		return source, errors.New("未知规则源")
 	}
-	repo := "v2fly/domain-list-community"
-	if id == "blackmatrix7" {
-		repo = "blackmatrix7/ios_rule_script"
-	}
-	version, err := m.commit(ctx, repo)
+	version, err := m.sourceCommit(ctx, source)
 	now := time.Now().UTC()
 	source.CheckedAt = &now
 	if err != nil {

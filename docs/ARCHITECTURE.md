@@ -52,7 +52,7 @@ HTTP/3 网络诊断独立于浏览器采集。诊断可读取 HTTPS 初始响应
 
 ## 分类与评分
 
-上游按来源、分类、固定 Commit 保存。blackmatrix 通过 Git trees 下钻到实际 Clash 子树再递归索引，拒绝 GitHub 截断结果；避免把全仓库脚本和规则混合。v2fly 的 tar 只读取常规 `data/文件名`，不解压路径、不执行内容。上游目录变化或下载错误不覆盖旧缓存。
+上游按来源、分类、固定 Commit 保存。blackmatrix7 和 MetaCubeX 通过 Git trees 下钻到 Clash 和 `geo-lite/geosite` 子树，拒绝 GitHub 截断结果。v2fly 的 tar 只读取常规 `data/文件名`。上游目录变化或下载错误时保留已有缓存。
 
 `include` 递归查找，检测栈循环、深度与条数；包含 `@attr` 与 `@-attr` 时先过滤，再最终去重，避免重复域名的属性并集改变 include 语义。`&分类` affiliation 在解析所有文件时补到目标分类。regexp 等不支持项保留警告。
 
@@ -128,7 +128,7 @@ curl -fsS "$base/api/scans/active"
 
 Linux 服务及桌面以普通用户运行 Chromium 沙箱。Compose 仅发布宿主回环端口，采用定向 seccomp 策略、no-new-privileges 和独占数据卷。无图形会话时使用无头采集。外部接入采用单用户认证和受控的 HTTPS 反代。
 
-规则更新：blackmatrix7 有界并发下载全部分类原文，复用未变更 blob，并将规则来源 Commit 更新为新快照；v2fly 保存 data 原文及递归解析结果。单个文件 2 MiB、blackmatrix7 原文总计 96 MiB；整源成功且许可证校验通过后，在 SQLite 事务中切换，失败保留旧源。按来源持久化自动更新开关，服务生命周期内首次立即执行，随后每日检查、失败至多每小时重试；关闭服务取消更新并等候退出，不创建外部计划任务。
+blackmatrix7 有界并发下载分类原文并复用未变更的 blob。v2fly 保存 data 原文及递归解析结果。MetaCubeX 保存精简域名原文，精确域名和 `+.` 后缀用于匹配，其余通配保留在原文及转换提示中。单文件上限 2 MiB，blackmatrix7 原文总计 96 MiB，MetaCubeX 原文总计 16 MiB。整源下载和许可证校验成功后，在 SQLite 事务中切换。按来源持久化自动更新开关，服务生命周期内首次立即执行，随后每日检查，失败至多每小时重试。关闭服务时取消更新并等候退出。
 
 分类列表接口省略规则数组、原文与逐条转换提示。`q` 搜索分类名与缓存原文，名称命中优先。`GET /api/rules/content?id=...` 读取单类原文和提示，编辑草稿属于前端临时状态。`PUT /api/rules/auto-update` 保存来源开关，`POST /api/rules/check` 检查远端 Commit。应用健康响应报告图形会话能力，`--doctor` 在独立临时目录中实际启动空白采集浏览器并报告沙箱结果。
 

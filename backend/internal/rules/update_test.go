@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,7 +70,7 @@ func TestV2flyConversionFailureKeepsLastSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept, ok := reloaded.Category(old.ID)
-	if !ok || kept.Version != old.Version || kept.Raw != old.Raw || reloaded.Sources()[1].Status != "cached" {
+	if !ok || kept.Version != old.Version || kept.Raw != old.Raw || sourceForTest(t, reloaded, "v2fly").Status != "cached" {
 		t.Fatalf("previous snapshot lost: %+v", kept)
 	}
 }
@@ -84,6 +85,16 @@ type upstream struct {
 type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func sourceForTest(t *testing.T, m *rules.Manager, id string) model.RuleSource {
+	t.Helper()
+	sources := m.Sources()
+	i := slices.IndexFunc(sources, func(source model.RuleSource) bool { return source.ID == id })
+	if i < 0 {
+		t.Fatalf("missing source %s", id)
+	}
+	return sources[i]
+}
 
 func TestPreferencesDuringAnotherSourceUpdate(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
@@ -184,19 +195,19 @@ func TestAutoUpdateRawAndAtomicOfflineRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !manager.Sources()[0].AutoUpdate {
+	if !sourceForTest(t, manager, "blackmatrix7").AutoUpdate {
 		t.Fatal("preference not persisted")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { manager.Run(ctx); close(done) }()
 	deadline := time.Now().Add(5 * time.Second)
-	for manager.Sources()[0].Status != "ready" && time.Now().Before(deadline) {
+	for sourceForTest(t, manager, "blackmatrix7").Status != "ready" && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	cancel()
 	<-done
-	source := manager.Sources()[0]
+	source := sourceForTest(t, manager, "blackmatrix7")
 	if source.Status != "ready" || source.LoadedCount != 2 || source.CheckedAt == nil {
 		t.Fatalf("auto initialization failed: %+v", source)
 	}
@@ -229,7 +240,7 @@ func TestAutoUpdateRawAndAtomicOfflineRecovery(t *testing.T) {
 		t.Fatal("offline update succeeded")
 	}
 	cached, _ := manager.Category(facebook.ID)
-	if !strings.Contains(cached.Raw, "snapshot2") || manager.Sources()[0].Status != "cached" {
+	if !strings.Contains(cached.Raw, "snapshot2") || sourceForTest(t, manager, "blackmatrix7").Status != "cached" {
 		t.Fatal("failed update destroyed latest snapshot")
 	}
 	if err = manager.SetAutoUpdate(source.ID, false); err != nil {
@@ -239,7 +250,7 @@ func TestAutoUpdateRawAndAtomicOfflineRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.Sources()[0].AutoUpdate {
+	if sourceForTest(t, reloaded, "blackmatrix7").AutoUpdate {
 		t.Fatal("disable not persisted")
 	}
 	if err = reloaded.SetAutoUpdate("unknown", true); err == nil {
@@ -278,7 +289,7 @@ func TestLegacyV2flyCacheGetsExactOriginalWithoutChangingRules(t *testing.T) {
 	if err != nil || loaded.Raw != raw || !loaded.Loaded || loaded.Version != "old-commit" || loaded.RuleCount != 1 {
 		t.Fatal("legacy cache migration changed snapshot", loaded, err)
 	}
-	if m.Sources()[1].LoadedCount != 1 {
+	if sourceForTest(t, m, "v2fly").LoadedCount != 1 {
 		t.Fatal("legacy loaded count doubled")
 	}
 }

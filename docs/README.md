@@ -1,4 +1,4 @@
-# v2.3 项目文档
+# v2.4 项目文档
 
 - [使用说明](用户运行说明.md)和[导出接入](EXPORT-INTEGRATION.md)说明如何运行应用、采集流量和接入客户端。
 - [当前测试报告](TEST-REPORT.md)记录最新正式版的实际覆盖。
@@ -10,6 +10,7 @@
 
 | 版本 | 记录 |
 | --- | --- |
+| v2.3 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v2.3/docs/TEST-REPORT.md) |
 | v2.2 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v2.2/docs/TEST-REPORT.md) |
 | v2.1 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v2.1/docs/TEST-REPORT.md) |
 | v2.0 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v2.0/docs/TEST-REPORT.md) |

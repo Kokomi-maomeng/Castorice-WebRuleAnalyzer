@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,9 @@ func TestRuleContentSearchAndUpdatePreference(t *testing.T) {
 	}
 	r = request(t, s, "PUT", "/api/rules/auto-update", `{"source":"blackmatrix7","enabled":true}`, true)
 	r.Body.Close()
-	if r.StatusCode != 200 || !s.Rules.Sources()[0].AutoUpdate {
+	if r.StatusCode != 200 || !slices.ContainsFunc(s.Rules.Sources(), func(source model.RuleSource) bool {
+		return source.ID == "blackmatrix7" && source.AutoUpdate && source.ArchivedOn == "2026-11-28"
+	}) {
 		t.Fatal("preference not saved")
 	}
 	r = request(t, s, "GET", "/api/rules/content?id=missing", "", false)
