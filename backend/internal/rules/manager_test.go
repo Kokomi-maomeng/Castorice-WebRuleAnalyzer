@@ -34,7 +34,7 @@ func TestLiveRuleSourcesAndOfflineCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"blackmatrix7", "v2fly"} {
+	for _, id := range []string{"v2fly", "metacubex", "blackmatrix7"} {
 		t.Run(id, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 			defer cancel()
@@ -63,6 +63,10 @@ func TestLiveRuleSourcesAndOfflineCache(t *testing.T) {
 				}
 			}
 		})
+	}
+	github, ok := manager.Category("metacubex:github")
+	if !ok || !github.Loaded || github.Path != "geo-lite/geosite/github.list" || github.Raw == "" {
+		t.Fatal("MetaCubeX original or provenance missing")
 	}
 	wikipedia, ok := manager.Category("blackmatrix7:Wikipedia")
 	if !ok || !wikipedia.Loaded {

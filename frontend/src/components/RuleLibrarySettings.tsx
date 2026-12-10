@@ -80,6 +80,16 @@ export default function RuleLibrarySettings({
               variant="outlined"
             />
           </Stack>
+          {source.archived_on && (
+            <Typography variant="caption" color="warning.main">
+              {source.archived_on} 停止维护（上游已归档）
+            </Typography>
+          )}
+          {source.id === "metacubex" && (
+            <Typography variant="caption" color="text.secondary">
+              上游精简域名集（geo-lite）
+            </Typography>
+          )}
           <FormControlLabel
             control={
               <Switch

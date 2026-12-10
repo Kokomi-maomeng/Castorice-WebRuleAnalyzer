@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import {
   Alert,
   Box,
+  Collapse,
   Button,
   Dialog,
   DialogActions,
@@ -229,7 +230,13 @@ export default function SettingsDialog(p: Props) {
           id={`${modeID}-panel`}
           aria-labelledby={`${modeID}-${draft.scan.mode}`}
         >
-          <Typography variant="body2" color="text.secondary" sx={{ my: 1.5 }}>
+          <Typography
+            key={`description-${draft.scan.mode}`}
+            className="motion-panel"
+            variant="body2"
+            color="text.secondary"
+            sx={{ my: 1.5 }}
+          >
             {scanModeDescriptions[draft.scan.mode]}
           </Typography>
           {!p.canShowBrowser && (
@@ -237,7 +244,10 @@ export default function SettingsDialog(p: Props) {
               自行交互需要服务端图形会话
             </Typography>
           )}
-          <Box className="advanced-grid">
+          <Box
+            key={`fields-${draft.scan.mode}`}
+            className="advanced-grid motion-panel"
+          >
             <ScanNumberFields options={draft.scan} change={setScanOptions} />
           </Box>
           <Box sx={{ mt: 2 }}>
@@ -250,7 +260,13 @@ export default function SettingsDialog(p: Props) {
                 受控浏览器在运行采集服务的电脑上打开。远程访问此网页时，请在服务端图形会话操作
               </Typography>
             )}
-          {p.canShowBrowser && draft.scan.mode !== "interactive" && (
+          <Collapse
+            in={p.canShowBrowser && draft.scan.mode !== "interactive"}
+            inert={!p.canShowBrowser || draft.scan.mode === "interactive"}
+            aria-hidden={!p.canShowBrowser || draft.scan.mode === "interactive"}
+            mountOnEnter
+            unmountOnExit
+          >
             <Stack direction="row" sx={{ alignItems: "center", mt: 1 }}>
               <FormControlLabel
                 control={
@@ -266,7 +282,7 @@ export default function SettingsDialog(p: Props) {
                 {controlledBrowserHelp}
               </ContextHelp>
             </Stack>
-          )}
+          </Collapse>
         </Box>
         <Divider sx={{ my: 3 }} />
         <Typography variant="subtitle1" sx={{ mb: 2, fontWeight: 650 }}>

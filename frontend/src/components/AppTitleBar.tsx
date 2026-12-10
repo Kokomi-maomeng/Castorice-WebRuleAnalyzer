@@ -18,6 +18,7 @@ import {
   MinimizeRounded,
   NetworkCheckRounded,
   RemoveRounded,
+  SearchRounded,
   SettingsRounded,
   FilterNoneRounded,
 } from "@mui/icons-material";
@@ -29,6 +30,7 @@ export default function AppTitleBar({
   maxZoom,
   zoomSupported,
   onZoom,
+  onFind,
   onLibrary,
   onHistory,
   onNetwork,
@@ -39,6 +41,7 @@ export default function AppTitleBar({
   maxZoom: number;
   zoomSupported: boolean;
   onZoom: (action: "in" | "out" | "reset") => void;
+  onFind: () => void;
   onLibrary: () => void;
   onHistory: () => void;
   onNetwork: () => void;
@@ -159,6 +162,15 @@ export default function AppTitleBar({
           )}
         </Box>
         <Box className="titlebar-tools" role="group" aria-label="软件功能">
+          <Tooltip title="页面查找（Ctrl+F / ⌘F）">
+            <IconButton
+              aria-label="页面查找"
+              aria-keyshortcuts="Control+F Meta+F"
+              onClick={onFind}
+            >
+              <SearchRounded />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="开源规则库">
             <IconButton aria-label="开源规则库" onClick={onLibrary}>
               <MenuBookRounded />

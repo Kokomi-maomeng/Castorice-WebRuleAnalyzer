@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { verifyModes, verifyResponsive, verifyRuleLibrary } from './verify-responsive.mjs';
+import { verifyModes, verifyPageFind, verifyResponsive, verifyRuleLibrary } from './verify-responsive.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
@@ -361,6 +361,7 @@ async function verify(name, fixturePort) {
     await page.getByRole('button', { name: '关闭导出', exact: true }).click();
     const screenshots = name === 'chrome' ? stage : undefined;
     const layouts = await verifyResponsive(page, screenshots);
+    await verifyPageFind(page, screenshots);
     await verifyRuleLibrary(page, screenshots);
     await verifyHistoryLayout(page, await request(`/scans/${id}`));
     await page.getByRole('button', { name: '扫描历史' }).click();

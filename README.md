@@ -1,4 +1,4 @@
-# Castorice-WebRuleAnalyzer v2.3
+# Castorice-WebRuleAnalyzer v2.4
 
 Web 分流规则分析器。输入网址，用独立 Chrome / Edge / Chromium 采集实际网络请求，查看域名与规则命中，导出 Clash/Mihomo、Rule Provider 或 sing-box 规则。
 
@@ -12,6 +12,7 @@ Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRul
 
 - 扫描历史支持直接打开、快速检索、范围选择和单条删除。完成状态与时间在同一行，弹窗退出后打开选中的记录。
 - 观察域名支持搜索、排序和范围选择。域名栏全选按钮与 Ctrl+A（macOS 上为 ⌘A）均按当前筛选操作。文字输入和编辑框使用系统全选行为。
+- Ctrl+F（macOS 上为 ⌘F）或标题栏的放大镜可查找当前页面和弹窗中的文字。查找栏显示匹配数量，可在窗口内拖动。
 - 导出范围与输出格式均可直接单选。条目可整行勾选，文件内容可按行分页或完整显示，也可点击页签旁的铅笔编辑后复制或保存。
 - 软件设置包含浏览器与会话、扫描参数、外观、日志、存储和导出。标题栏可以打开规则库、扫描历史或网络诊断。浏览器支持页面内缩放时可使用标题栏控件，其余可使用浏览器自带缩放。
 
@@ -22,7 +23,7 @@ Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRul
 1. 在网址左侧选择「快速」「深度」或「自行交互」，悬停或点击模式可查看说明。输入 URL 或域名并开始采集。快速观察首个页面，深度自动访问同源链接，自行交互由你在受控浏览器的当前标签页操作。
 2. 左侧显示本次实际观察的域名。点击一行可查看该主机的相关请求。也可通过复选框或 Ctrl、Shift 选择需导出的域名。
 3. 在“规则命中”核对目标、第三方依赖与具体命中规则；可直接打开分类原文。
-4. 从标题栏打开「开源规则库」。在原文右侧的设置中下载、更新或清理规则库。空间不足时设置自动收起，使用「复制」右侧的按钮可展开。下载完成后可离线搜索本地规则。
+4. 从标题栏打开「开源规则库」。拖动分类与原文之间的分隔条可调整宽度。窄窗切换为上下布局。在原文右侧的设置中下载、更新或清理规则库。空间不足时设置自动收起，可从原文工具栏重新展开。下载完成后可离线搜索本地规则。
 5. 选择域名，预览并导出。默认使用「抓取结果」和精确 DOMAIN。选择「抓取结果+开源规则库」后可直接搜索已有分类，只有本地暂无可用分类时才会提示下载。「重置工作区」可开始一轮新的工作，历史记录可在标题栏重新打开。
 
 规则原文中保留全部条目；自动匹配和转换支持 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD。IP、进程、逻辑、正则等保留在原文中，不伪装成域名。v2fly 原文保留 include，域名匹配使用经过有界递归解析的规则。
@@ -40,8 +41,9 @@ Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRul
 
 | 来源 | 缓存方式 | 许可证 |
 | --- | --- | --- |
-| [blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script) | 固定 Commit 的 Clash 分类 YAML，全部下载；未变更文件复用，成功后整体切换 | GPL-2.0，另见上游声明 |
 | [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) | 固定 Commit 源码快照、分类原文、解析后的 include | MIT |
+| [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | 固定 Commit 的 `geo-lite/geosite` 精简域名原文。可转换的精确域名和 `+.` 后缀参与匹配 | GPL-3.0，另见上游来源说明 |
+| [blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script) | 固定 Commit 的 Clash 分类 YAML。上游于 2026-11-28 停止维护并归档，仍可下载归档分类 | GPL-2.0，另见上游声明 |
 
 下载时校验上游许可证。原文件、Commit、许可证可在界面查看；再分发外部规则需遵守其许可证。成品与源码不预装外部规则快照。详见 [第三方说明](docs/THIRD-PARTY-NOTICES.md)。更新下载失败不会覆盖已有缓存。
 

@@ -26,7 +26,8 @@ Windows 便携版使用由系统或用户安装的 WebView2 Evergreen Runtime。
 
 运行包不预装上游规则数据。用户初始化后，软件以固定 Commit 下载、解析并缓存原始规则和对应 LICENSE 内容；不执行脚本或配置动作。
 
-- **blackmatrix7/ios_rule_script**：[仓库](https://github.com/blackmatrix7/ios_rule_script)、[LICENSE](https://github.com/blackmatrix7/ios_rule_script/blob/master/LICENSE)、[上游声明](https://github.com/blackmatrix7/ios_rule_script#readme)。GNU GPL version 2；README 另有使用/转载声明。实际缓存保留下载时的 Commit 和许可证原文，使用/再分发前应阅读上游条款。
 - **v2fly/domain-list-community**：[仓库](https://github.com/v2fly/domain-list-community)、[MIT LICENSE](https://github.com/v2fly/domain-list-community/blob/master/LICENSE)、[数据语义](https://github.com/v2fly/domain-list-community#structure-of-data)。下载时保留固定 Commit 的 LICENSE；导出仍保留原始来源文件和归属。
+- **MetaCubeX/meta-rules-dat** 使用 `meta` 分支生成的精简域名集。缓存保存数据 Commit，另保存源码分支对应的 GPL-3.0 许可证及固定 Commit。上游 README 列出汇集的各原始来源。 [仓库和上游来源](https://github.com/MetaCubeX/meta-rules-dat) · [LICENSE](https://github.com/MetaCubeX/meta-rules-dat/blob/master/LICENSE) · [域名提供者语法](https://wiki.metacubex.one/en/handbook/syntax/#domain-wildcards)
+- **blackmatrix7/ios_rule_script** 于 2026-11-28 归档。GNU GPL version 2，README 另有使用和转载声明。实际缓存保留下载时的 Commit 和许可证原文。 [上游声明](https://github.com/blackmatrix7/ios_rule_script#readme) · [LICENSE](https://github.com/blackmatrix7/ios_rule_script/blob/master/LICENSE) · [归档记录](https://github.com/blackmatrix7/ios_rule_script/activity)
 
 上游 LICENSE 与内容结构变化时同步会停止，不覆盖已验证缓存。合并预览列出每条规则的来源。YAML 注释附来源/版本，JSON 维持目标客户端严格格式，额外来源说明通过 `.sources.txt` 单独下载。来源说明不是上游完整许可证的替代；用户可从规则库面板查看本地保存的 LICENSE 原文，或访问固定 Commit 的许可证链接。

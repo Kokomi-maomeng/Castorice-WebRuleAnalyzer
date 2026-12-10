@@ -22,6 +22,38 @@ async function reachable(control) {
   assert(bounds && bounds.width > 0 && bounds.height > 0);
 }
 
+export async function verifyPageFind(page, output) {
+  const search = page.getByRole('search', { name: '页面查找' });
+  const input = search.getByRole('textbox', { name: '查找页面文字' });
+  await page.keyboard.press('Control+f');
+  await input.waitFor();
+  const initial = await search.boundingBox();
+  const viewport = page.viewportSize();
+  assert(Math.abs(initial.x + initial.width / 2 - viewport.width / 2) < 4 && initial.y < viewport.height / 4,
+    'Page find opens at the upper center');
+  assert(await input.evaluate(el => el === document.activeElement), 'Page find focuses its input');
+  await input.fill('重置工作区');
+  await search.getByText('1 / 1', { exact: true }).waitFor();
+  await input.fill('NO-UI-MATCH.example.invalid');
+  await search.getByText('无匹配', { exact: true }).waitFor();
+  await input.fill('重置工作区');
+  await search.getByText('1 / 1', { exact: true }).waitFor();
+  const handle = await close(search, '移动查找栏').boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 135, handle.y + handle.height / 2 + 120, { steps: 10 });
+  await page.mouse.up();
+  const moved = await search.boundingBox();
+  assert(moved.x > initial.x + 95 && moved.y > initial.y + 85, 'The drag handle moves the search panel');
+  await page.setViewportSize({ width: 320, height: 260 });
+  const small = await search.boundingBox();
+  assert(small.x >= 0 && small.y >= 0 && small.x + small.width <= 320 && small.y + small.height <= 260, 'Dragged search stays within resized viewport');
+  if (output) await page.screenshot({ path: path.join(output, 'page-find-compact.png') });
+  await page.keyboard.press('Escape');
+  await search.waitFor({ state: 'hidden' });
+  await page.setViewportSize(viewport);
+}
+
 export async function verifyModes(page) {
   const group = page.getByRole('radiogroup', { name: '扫描模式' });
   const address = page.getByRole('textbox', { name: '要分析的网站' });
@@ -73,21 +105,74 @@ export async function verifyRuleLibrary(page, output) {
   const openPanel = () => close(library, '展开规则库设置');
   const closePanel = () => close(library, '收起规则库设置');
   try {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.setViewportSize({ width: 1440, height: 900 });
     await close(page, '开源规则库').click();
     await library.getByRole('button', { name: /Example/ }).click();
     await editor.waitFor();
+    const divider = library.getByRole('separator', { name: '调整规则分类列表宽度' });
     const [reader, panel, copy, toggle] = await Promise.all([
       editor.boundingBox(), settings.boundingBox(), close(library, '复制').boundingBox(), closePanel().boundingBox(),
     ]);
     assert(panel.x >= reader.x + reader.width && toggle.x >= copy.x + copy.width, 'Settings and their toggle are to the right');
     assert.equal(await library.getByRole('dialog', { name: '规则库设置' }).count(), 0);
+    const initialWidth = Number(await divider.getAttribute('aria-valuenow'));
+    const grab = await divider.boundingBox();
+    await page.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grab.x + 100, grab.y + grab.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForFunction(width => Number(document.querySelector('.library-divider')?.getAttribute('aria-valuenow')) > width + 60, initialWidth);
+    await divider.press('Home');
+    assert.equal(await divider.getAttribute('aria-valuenow'), await divider.getAttribute('aria-valuemin'));
+    assert((await editor.boundingBox()).width > 320, 'The rule reader has room at the minimum category width');
+    await divider.press('End');
+    assert.equal(await divider.getAttribute('aria-valuenow'), await divider.getAttribute('aria-valuemax'));
+    assert((await editor.boundingBox()).width > 320, 'The rule reader has room at the maximum category width');
+    await divider.dblclick();
+    await page.waitForFunction((width) => Number(document.querySelector('.library-divider')?.getAttribute('aria-valuenow')) === width, initialWidth);
     if (output) await page.screenshot({ path: path.join(output, 'rule-library-wide.png') });
     await editor.fill(raw + '# draft\n');
     await editor.press('Control+a');
     assert(await editor.evaluate(input => input.selectionStart === 0 && input.selectionEnd === input.value.length));
-    await closePanel().click();
+    await editor.press('Control+f');
+    const search = page.getByRole('search', { name: '页面查找' });
+    const find = search.getByRole('textbox', { name: '查找页面文字' });
+    await find.fill('example.com');
+    await search.getByText('1 / 2', { exact: true }).waitFor();
+    await find.press('Enter');
+    await search.getByText('2 / 2', { exact: true }).waitFor();
+    await page.locator('.page-find-marker').first().waitFor();
+    await find.press('Shift+Enter');
+    await search.getByText('1 / 2', { exact: true }).waitFor();
+    await find.press('Escape');
+    await search.waitFor({ state: 'hidden' });
+    assert(await editor.evaluate(input => document.activeElement === input), 'Escape restores editor focus without closing the rule library');
+    const widths = await library.locator('.library-workspace').evaluate(workspace => {
+      const drawer = workspace.querySelector('.library-settings-panel');
+      const startingWidth = drawer.getBoundingClientRect().width;
+      workspace.querySelector('.rule-settings-toggle').click();
+      return new Promise(resolve => {
+        const frames = [];
+        const start = performance.now();
+        function sample(time) {
+          frames.push(drawer.getBoundingClientRect().width);
+          if (time - start < 300) requestAnimationFrame(sample);
+          else resolve({
+            startingWidth, frames,
+            wide: workspace.dataset.wide,
+            open: workspace.dataset.settingsOpen,
+            reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+            transitions: getComputedStyle(drawer).transitionDuration,
+          });
+        }
+        requestAnimationFrame(sample);
+      });
+    });
+    assert(widths.frames.some(width => width > 1 && width < widths.startingWidth - 1),
+      'The wide settings panel closes through intermediate widths: ' + JSON.stringify(widths));
     await settings.waitFor({ state: 'hidden' });
+    await page.waitForFunction((width) => document.querySelector('.rule-editor')?.getBoundingClientRect().width > width + 120, reader.width);
     assert((await editor.boundingBox()).width > reader.width + 120);
     await openPanel().click();
     await settings.focus();
@@ -98,12 +183,18 @@ export async function verifyRuleLibrary(page, output) {
     await closePanel().waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     await openPanel().waitFor();
+    await divider.waitFor({ state: 'hidden' });
     assert((await editor.boundingBox()).width > 300, 'Editor uses the available phone width');
     if (output) await page.screenshot({ path: path.join(output, 'rule-library-portrait.png') });
     await openPanel().click();
     await editor.waitFor({ state: 'hidden' });
     await closePanel().click();
     assert.equal(await editor.inputValue(), raw + '# draft\n');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert(await library.locator('.library-settings-panel').evaluate(panel =>
+      getComputedStyle(panel).transitionDuration.split(',').every(value => parseFloat(value) === 0)),
+    'The sidebar respects reduced motion');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openPanel().click();
     await close(settings, '清理规则库').click();
     const confirmation = dialog(page, '清理规则库');

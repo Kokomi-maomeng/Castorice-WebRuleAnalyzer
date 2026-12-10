@@ -247,6 +247,7 @@ func Worker(gate string) error {
 	}
 	w := frame.view
 	defer w.Destroy()
+	defer frame.bindFindKeys()()
 	w.SetSize(minWindowWidth, minWindowHeight, webview2.HintMin)
 	if err = frame.installBridge(service.URL, p); err != nil {
 		return err

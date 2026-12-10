@@ -177,6 +177,7 @@ type RuleSource struct {
 	Name          string     `json:"name"`
 	Repository    string     `json:"repository"`
 	License       string     `json:"license"`
+	ArchivedOn    string     `json:"archived_on,omitempty"`
 	Version       string     `json:"version"`
 	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
 	Status        string     `json:"status"`

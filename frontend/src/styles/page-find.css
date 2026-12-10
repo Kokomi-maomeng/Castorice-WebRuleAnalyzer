@@ -1,0 +1,101 @@
+.page-find-layer {
+  position: fixed;
+  z-index: 1510;
+  inset: 0;
+  pointer-events: none;
+}
+
+.page-find-position {
+  --find-width: min(440px, calc(100% - 16px));
+  position: absolute;
+  width: var(--find-width);
+  left: calc(8px + var(--find-x, 0.5) * (100% - var(--find-width) - 16px));
+  top: clamp(
+    8px,
+    var(--find-top, min(7%, 58px)),
+    calc(100% - var(--find-height, 48px) - 8px)
+  );
+}
+
+.page-find-position[style*="--find-y"] {
+  --find-top: calc(
+    8px + var(--find-y) * (100% - var(--find-height, 48px) - 16px)
+  );
+}
+
+.page-find-bar.MuiPaper-root {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto repeat(3, auto);
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 4px;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 16px;
+  pointer-events: auto;
+  animation: panel-enter var(--motion-quick) var(--motion-ease);
+}
+
+.page-find-input .MuiInputBase-input {
+  min-width: 0;
+  padding: 4px;
+}
+
+.page-find-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.page-find-handle.MuiIconButton-root {
+  cursor: grab;
+  touch-action: none;
+}
+
+.page-find-handle.MuiIconButton-root:active {
+  cursor: grabbing;
+}
+
+.page-find-marker {
+  position: absolute;
+  outline: 2px solid #d9831d;
+  background: rgb(255 179 71 / 36%);
+  border-radius: 2px;
+}
+
+::highlight(castorice-find) {
+  color: #241803;
+  background: #ffe082;
+}
+
+::highlight(castorice-find-current) {
+  color: #241803;
+  background: #ffb347;
+}
+
+@container application (max-width: 300px) {
+  .page-find-bar.MuiPaper-root {
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  }
+
+  .page-find-count {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
+
+  .page-find-count:empty {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .page-find-marker {
+    outline-color: Highlight;
+  }
+
+  ::highlight(castorice-find),
+  ::highlight(castorice-find-current) {
+    color: HighlightText;
+    background: Highlight;
+  }
+}
