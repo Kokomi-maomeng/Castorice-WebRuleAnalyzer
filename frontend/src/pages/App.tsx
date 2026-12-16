@@ -17,7 +17,6 @@ import PageFind from "../components/PageFind";
 import ScanControls from "../components/ScanControls";
 import DomainPanel from "../components/DomainPanel";
 import AnalysisPanel from "../components/AnalysisPanel";
-import MatchPanel from "../components/MatchPanel";
 import type {
   HistoryDeletion,
   RequestFilter,
@@ -44,6 +43,8 @@ import {
   scanAddressIssue,
   scanTargetLabel,
 } from "../utils/scanAddress";
+
+import { RuleUpdatesProvider } from "../hooks/useRuleUpdates";
 
 const SettingsDialog = lazy(() => import("../components/SettingsDialog"));
 const NetworkDialog = lazy(() => import("../components/NetworkDialog"));
@@ -99,11 +100,6 @@ export default function App() {
   }
   const [tab, setTab] = useState(0);
   const [mobilePanel, setMobilePanel] = useState("domains");
-  const [libraryCategory, setLibraryCategory] = useState<{
-    id: string;
-    version?: string;
-    path?: string;
-  }>();
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<RequestFilter>(emptyFilter);
   const {
@@ -222,7 +218,6 @@ export default function App() {
     notify("");
     if (!keepDialog) closeDialog();
     setResetCount((v) => v + 1);
-    setLibraryCategory(undefined);
     resetView();
     setMobilePanel("domains");
   }
@@ -286,23 +281,6 @@ export default function App() {
       setRecordingPending(false);
     }
   }
-  async function rematch() {
-    if (!task || active(task)) return;
-    setBusy(true);
-    try {
-      setTask(
-        await api<ScanTask>("/rules/match", "POST", { task_id: task.id }),
-      );
-    } catch (e) {
-      notify(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  function openLibrary(id = "", version?: string, path?: string) {
-    setLibraryCategory(id ? { id, version, path } : undefined);
-    openDialog("rules");
-  }
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline enableColorScheme />
@@ -314,7 +292,7 @@ export default function App() {
           zoomSupported={zoomSupported}
           onZoom={changeZoom}
           onFind={() => requestFind((value) => value + 1)}
-          onLibrary={() => openLibrary()}
+          onLibrary={() => openDialog("rules")}
           onHistory={() => openDialog("history")}
           onNetwork={() => openDialog("network")}
           onSettings={() => openDialog("settings")}
@@ -361,7 +339,6 @@ export default function App() {
                 onNormalize={address.prepare}
                 addressIssue={address.issue}
                 addressNotice={address.notice}
-                resolvedAddress={address.target?.url}
                 showingEarlierResult={!!task && !running}
                 historyTarget={historyTarget}
                 browserAvailable={browserAvailable}
@@ -407,7 +384,7 @@ export default function App() {
                   variant={mobilePanel === "analysis" ? "contained" : "text"}
                   onClick={() => setMobilePanel("analysis")}
                 >
-                  分析 / 规则命中
+                  实时分析
                 </Button>
               </Box>
               <Box className="workspace" data-mobile-panel={mobilePanel}>
@@ -451,100 +428,89 @@ export default function App() {
                   setTab={setTab}
                   logLevel={settings.log_level}
                   notify={notify}
-                  matchContent={
-                    <MatchPanel
-                      task={task}
-                      onRematch={() => void rematch()}
-                      onLibrary={openLibrary}
-                      busy={busy}
-                    />
-                  }
                 />
               </Box>
             </>
           )}
         </Box>
-        <Suspense
-          fallback={
-            <CircularProgress
-              aria-label="正在打开"
-              size={22}
-              sx={{ position: "fixed", top: "45%", left: "48%" }}
-            />
-          }
-        >
-          {dialog === "settings" && settings && (
-            <SettingsDialog
-              open={dialogOpen}
-              onExited={dialogExited}
-              canShowBrowser={canShowBrowser}
-              browserManaged={browserManaged}
-              settings={settings}
-              selectedMode={options?.mode ?? settings.scan.mode}
-              onSave={(value) => {
-                setSettings(value);
-                setScanMode(undefined);
-                setScanNetwork(undefined);
-              }}
-              onClose={closeDialog}
-              notify={notify}
-            />
-          )}
-          {dialog === "network" && options && (
-            <NetworkDialog
-              open={dialogOpen}
-              onExited={dialogExited}
-              onClose={closeDialog}
-              url={address.target?.url || address.value}
-              label={address.target?.url || address.value.trim()}
-              options={options}
-              onApply={({ dns_mode, dns_provider, upstream_proxy }) => {
-                setScanNetwork({ dns_mode, dns_provider, upstream_proxy });
-              }}
-              notify={notify}
-            />
-          )}
-          {dialog === "history" && (
-            <HistoryDialog
-              open={dialogOpen}
-              onExited={dialogExited}
-              notify={notify}
-              onDeleted={(result: HistoryDeletion) => {
-                if (result.ids.includes(id)) reset(true);
-              }}
-              onClose={closeDialog}
-              onOpen={(record) => {
-                pendingHistory.current = record;
-                closeDialog();
-              }}
-            />
-          )}
-          {dialog === "rules" && (
-            <RuleLibrary
-              open={dialogOpen}
-              onExited={dialogExited}
-              initialCategory={libraryCategory?.id}
-              expectedVersion={libraryCategory?.version}
-              expectedPath={libraryCategory?.path}
-              zoom={zoom}
-              onClose={closeDialog}
-              notify={notify}
-              onRematch={() => void rematch()}
-            />
-          )}
-          {dialog === "export" && task && settings && (
-            <ExportDialog
-              open={dialogOpen}
-              onExited={dialogExited}
-              task={task}
-              domains={chosenDomains}
-              settings={settings}
-              onClose={closeDialog}
-              notify={notify}
-              onRematch={() => void rematch()}
-            />
-          )}
-        </Suspense>
+        <RuleUpdatesProvider>
+          <Suspense
+            fallback={
+              <CircularProgress
+                aria-label="正在打开"
+                size={22}
+                sx={{ position: "fixed", top: "45%", left: "48%" }}
+              />
+            }
+          >
+            {dialog === "settings" && settings && (
+              <SettingsDialog
+                open={dialogOpen}
+                onExited={dialogExited}
+                canShowBrowser={canShowBrowser}
+                browserManaged={browserManaged}
+                settings={settings}
+                selectedMode={options?.mode ?? settings.scan.mode}
+                onSave={(value) => {
+                  setSettings(value);
+                  setScanMode(undefined);
+                  setScanNetwork(undefined);
+                }}
+                onClose={closeDialog}
+                notify={notify}
+              />
+            )}
+            {dialog === "network" && options && (
+              <NetworkDialog
+                open={dialogOpen}
+                onExited={dialogExited}
+                onClose={closeDialog}
+                url={address.target?.url || address.value}
+                label={address.target?.url || address.value.trim()}
+                options={options}
+                onApply={({ dns_mode, dns_provider, upstream_proxy }) => {
+                  setScanNetwork({ dns_mode, dns_provider, upstream_proxy });
+                }}
+                notify={notify}
+              />
+            )}
+            {dialog === "history" && (
+              <HistoryDialog
+                open={dialogOpen}
+                onExited={dialogExited}
+                notify={notify}
+                onDeleted={(result: HistoryDeletion) => {
+                  if (result.ids.includes(id)) reset(true);
+                }}
+                onClose={closeDialog}
+                onOpen={(record) => {
+                  pendingHistory.current = record;
+                  closeDialog();
+                }}
+              />
+            )}
+            {dialog === "rules" && (
+              <RuleLibrary
+                open={dialogOpen}
+                onExited={dialogExited}
+                zoom={zoom}
+                onClose={closeDialog}
+                notify={notify}
+              />
+            )}
+            {dialog === "export" && task && settings && (
+              <ExportDialog
+                open={dialogOpen}
+                onExited={dialogExited}
+                task={task}
+                domains={chosenDomains}
+                settings={settings}
+                onClose={closeDialog}
+                notify={notify}
+              />
+            )}
+          </Suspense>
+        </RuleUpdatesProvider>
         <Snackbar
           open={!!notice}
           autoHideDuration={4500}

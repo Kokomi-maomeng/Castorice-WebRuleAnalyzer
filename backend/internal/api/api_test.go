@@ -29,7 +29,7 @@ func testAPI(t *testing.T) (*Server, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scanManager := scanner.NewManager(store, ruleManager, scanner.Engine{SessionDir: filepath.Join(t.TempDir(), "sessions")})
+	scanManager := scanner.NewManager(store, scanner.Engine{SessionDir: filepath.Join(t.TempDir(), "sessions")})
 	t.Cleanup(scanManager.Close)
 	s, err := New(store, scanManager, ruleManager, "http://127.0.0.1", "")
 	if err != nil {
@@ -151,7 +151,7 @@ func TestInteractiveScanTargetPreparation(t *testing.T) {
 
 func TestAPIHistoryExportAndSSE(t *testing.T) {
 	s, _ := testAPI(t)
-	task := model.ScanTask{ID: "history", TargetURL: "https://example.com/", Status: "completed", Options: model.DefaultOptions(), StartedAt: time.Now().UTC(), DomainCount: 1, RequestCount: 1, Pages: []model.PageRecord{}, Matches: []model.RuleMatch{}}
+	task := model.ScanTask{ID: "history", TargetURL: "https://example.com/", Status: "completed", Options: model.DefaultOptions(), StartedAt: time.Now().UTC(), DomainCount: 1, RequestCount: 1, Pages: []model.PageRecord{}}
 	if err := s.Store.Save(task, nil, []model.DomainRecord{{Hostname: "example.com", Kind: "domain", RequestCount: 1}}, []model.Event{{ID: 1, TaskID: task.ID, Kind: "ended", Message: "fixture ended"}}); err != nil {
 		t.Fatal(err)
 	}

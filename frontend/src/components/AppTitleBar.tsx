@@ -171,11 +171,16 @@ export default function AppTitleBar({
               <SearchRounded />
             </IconButton>
           </Tooltip>
-          <Tooltip title="开源规则库">
-            <IconButton aria-label="开源规则库" onClick={onLibrary}>
-              <MenuBookRounded />
-            </IconButton>
-          </Tooltip>
+          <Button
+            className="titlebar-library"
+            aria-label="开源规则库"
+            size="small"
+            variant="outlined"
+            startIcon={<MenuBookRounded />}
+            onClick={onLibrary}
+          >
+            <span className="library-label">开源规则库</span>
+          </Button>
           <Tooltip title="扫描历史">
             <IconButton aria-label="扫描历史" onClick={onHistory}>
               <HistoryRounded />

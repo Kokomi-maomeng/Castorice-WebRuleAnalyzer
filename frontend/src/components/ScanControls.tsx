@@ -29,7 +29,6 @@ interface Props {
   url: string;
   addressIssue: string;
   addressNotice: string;
-  resolvedAddress?: string;
   showingEarlierResult: boolean;
   historyTarget?: string;
   browserAvailable: boolean;
@@ -186,13 +185,6 @@ export default function ScanControls(p: Props) {
           </Button>
         </Stack>
       </Box>
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        className="scan-start-address"
-      >
-        从站点首页开始{p.resolvedAddress ? ` · ${p.resolvedAddress}` : ""}
-      </Typography>
       {p.interactiveTask && (
         <InteractiveControls
           task={p.interactiveTask}

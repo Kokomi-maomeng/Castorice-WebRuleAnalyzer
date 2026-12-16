@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/exporter"
-	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/matcher"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/rules"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
@@ -42,7 +41,7 @@ func TestLiveRuleSourcesAndOfflineCache(t *testing.T) {
 				t.Fatal(err)
 			}
 			count, loaded, rules := 0, 0, 0
-			for _, c := range manager.Categories(false) {
+			for _, c := range manager.Categories() {
 				if c.Source == id {
 					count++
 					if c.Loaded {
@@ -75,15 +74,11 @@ func TestLiveRuleSourcesAndOfflineCache(t *testing.T) {
 	// This is explicitly constructed observation metadata, paired with the real
 	// downloaded rule data; it is not represented as a browser capture.
 	observation := []model.DomainRecord{{Hostname: "wikipedia.org", Kind: "domain"}, {Hostname: "auth.example.com", Kind: "domain"}, {Hostname: "static.example.com", Kind: "domain"}, {Hostname: "api.example.com", Kind: "domain"}}
-	matches, recommendation, _, _ := matcher.Match("wikipedia.org", observation, manager.Categories(true))
-	if recommendation != "blackmatrix7:Wikipedia" && recommendation != "v2fly:wikimedia" {
-		t.Fatalf("real categories misidentified Wikipedia: %s %+v", recommendation, matches)
-	}
 	merged, err := exporter.Build(model.ExportJob{TaskID: "constructed-observation", Mode: "merged", Format: "clash", Policy: "dibao"}, observation, []model.RuleCategory{wikipedia})
 	if err != nil || merged.FinalRules <= len(observation) || merged.AddedRules == 0 {
 		t.Fatal("real rules not merged", merged, err)
 	}
-	t.Logf("real-source Wikipedia recommendation=%s merge observed_domains=%d added_rules=%d duplicate_or_covered=%d final_rules=%d", recommendation, merged.ObservedDomains, merged.AddedRules, merged.DuplicateOrCovered, merged.FinalRules)
+	t.Logf("real-source Wikipedia merge observed_domains=%d added_rules=%d duplicate_or_covered=%d final_rules=%d", merged.ObservedDomains, merged.AddedRules, merged.DuplicateOrCovered, merged.FinalRules)
 	if _, _, err = rules.ParseClash([]byte("payload: []"), model.RuleOrigin{File: "test.yaml"}); err == nil {
 		t.Fatal("empty source accepted")
 	}
@@ -91,11 +86,11 @@ func TestLiveRuleSourcesAndOfflineCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = manager.Sync(context.Background(), "blackmatrix7"); err == nil {
+	if err = manager.Sync(context.Background(), "metacubex"); err == nil {
 		t.Fatal("offline update reported success")
 	}
-	cached, ok := manager.Category(wikipedia.ID)
-	if !ok || len(cached.Rules) != len(wikipedia.Rules) {
+	cached, ok := manager.Category(github.ID)
+	if !ok || len(cached.Rules) != len(github.Rules) {
 		t.Fatal("offline update destroyed cache")
 	}
 	reloaded, err := rules.NewManager(store)

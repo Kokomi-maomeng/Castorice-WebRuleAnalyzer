@@ -241,7 +241,7 @@ func Worker(gate string) error {
 	frame, err := newWindowsFrame(webview2.WebViewOptions{DataPath: p.WebView, AutoFocus: true, WindowOptions: webview2.WindowOptions{
 		Title: "Castorice-WebRuleAnalyzer " + model.Version + " · Web分流规则分析器",
 		Width: windowWidth, Height: windowHeight, Center: true, IconId: 1,
-	}})
+	}}, filepath.Join(p.Data, "window.json"))
 	if err != nil {
 		return err
 	}

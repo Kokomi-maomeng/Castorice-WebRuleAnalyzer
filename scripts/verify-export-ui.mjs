@@ -46,6 +46,34 @@ try {
  await page.getByRole('button', { name: '预览与导出规则', exact: true }).click();
  await ready();
  const dialog = page.getByRole('dialog');
+ const clash = dialog.getByRole('radio', {name: 'Clash / Mihomo YAML'});
+ await clash.check();
+ await page.waitForTimeout(280); // Allow the dialog entrance to finish before measuring.
+ const toolbar = dialog.locator('.preview-toolbar');
+ const originalToolbar = await toolbar.boundingBox();
+ await clash.click();
+ const options = dialog.getByRole('region', {name: 'Clash 输出选项'});
+ await options.waitFor();
+ await page.waitForTimeout(280);
+ assert.deepEqual(await toolbar.boundingBox(), originalToolbar, 'Clash options displaced the preview');
+ const listOnly = options.getByRole('checkbox', {name:/只输出规则列表/});
+ const label = options.getByText('只输出规则列表（不含 rules:）', { exact:true });
+ await label.hover();
+ await page.mouse.down();
+ await page.waitForTimeout(120);
+ const pressed = await options.locator('.clash-options').evaluate(element => ({
+  motion: matchMedia('(prefers-reduced-motion: no-preference)').matches,
+  scaled: getComputedStyle(element).transform !== 'none',
+  ripple: !!element.querySelector('.MuiTouchRipple-ripple'),
+ }));
+ await page.mouse.up();
+ if (pressed.motion) assert(pressed.scaled && pressed.ripple, 'list option press feedback missing');
+ assert(await listOnly.isChecked(), 'text click did not select the option');
+ await label.click({delay:50});
+ assert(!(await listOnly.isChecked()), 'text click did not deselect the option');
+ await page.keyboard.press('Escape');
+ await options.waitFor({state: 'hidden'});
+ assert(await dialog.isVisible());
  const merge = dialog.getByRole('radio', { name: '抓取结果+开源规则库', exact: true });
  const category = dialog.getByRole('combobox', { name: '规则分类', exact: true });
  await merge.check();
@@ -55,29 +83,23 @@ try {
   assert.equal(await category.getAttribute('aria-invalid'), 'true');
   assert(await page.getByRole('checkbox', { name: /^导出 DOMAIN,/ }).count() > 0, 'empty cache hid captured entries');
   assert(await page.getByRole('button', { name: '下载文件' }).isDisabled(), 'empty merge enabled download');
-  const help = dialog.getByRole('button', { name: '查看规则库下载提示' });
-  await help.hover();
-  const tip = page.getByRole('tooltip').filter({ hasText: '本地暂无可用的规则分类，下载后可搜索并合并' });
-  await tip.waitFor();
-  await help.click();
-  await page.mouse.move(0, 0);
-  await tip.waitFor();
-  await help.press('Escape');
-  await tip.waitFor({ state: 'hidden' });
-  await page.screenshot({ path: path.join(output, 'missing-library.png') });
   await downloadLibrary.click();
-  const progress = dialog.locator('.export-library-field').getByRole('progressbar', { name: '正在下载规则库' });
+  const card = dialog.getByRole('region', { name: '规则库下载' });
+  await card.waitFor();
+  assert.equal(await card.getByRole('progressbar').count(), 0);
+  await page.screenshot({ path: path.join(output, 'missing-library.png') });
+  await card.getByRole('button', {name: '全部下载'}).click();
+  const progress = card.getByRole('progressbar', { name: '正在下载规则库' });
   await progress.waitFor();
-  const relation = await progress.evaluate(element => {
-    const bar = element.getBoundingClientRect();
-    const field = element.parentElement.querySelector('.MuiOutlinedInput-root').getBoundingClientRect();
-    return { alignment: Math.abs(bar.left - field.left), widthDifference: Math.abs(bar.width - field.width), gap: bar.top - field.bottom };
-  });
-  assert(relation.alignment < 1 && relation.widthDifference < 1 && Math.abs(relation.gap) < 2, JSON.stringify(relation));
-  await progress.waitFor({ state: 'hidden', timeout: 360000 });
+  const [barRect, cardRect] = await Promise.all([progress.boundingBox(), card.boundingBox()]);
+  assert(Math.abs(barRect.y - cardRect.y) < 4, 'download progress must stay at the top');
+  assert.equal(await dialog.locator('.export-library').getByRole('progressbar').count(), 0);
+  await progress.waitFor({ state: 'hidden', timeout: 600000 });
+  await page.waitForFunction(() => document.querySelector('input[aria-label="规则分类"]')?.getAttribute('aria-invalid') === 'false');
   assert(await page.evaluate(async () => (await (await fetch('/api/rules/categories')).json()).data.length > 0), 'a catalog must be available');
   assert.equal(await category.getAttribute('aria-invalid'), 'false');
-  assert.equal(await downloadLibrary.count(), 0);
+  assert(await downloadLibrary.isEnabled());
+  await card.getByRole('button', {name:'关闭规则库下载'}).click();
   report.real.initialization = true;
  }
  const filename = dialog.getByRole('textbox', { name: '文件名称', exact: true });
@@ -96,8 +118,32 @@ try {
  report.real.previewEntries = latest.entries.length;
  assert(latest.entries.length > 500 && latest.entries.some(entry => entry.rule_value === 'facebook.com'), 'real category content missing');
  const first = (await page.getByRole('checkbox', { name: /^导出 DOMAIN/ }).first().getAttribute('aria-label'));
+ // A real pointer click must not flash disabled colors during revalidation.
+ // Finish the initial transition from "no category" to "ready" before measuring selection.
+ await dialog.locator('.export-actions button').evaluateAll(buttons =>
+   Promise.allSettled(buttons.flatMap(button => button.getAnimations().map(animation => animation.finished))));
+ const row = dialog.locator('.preview-row').first();
+ await row.evaluate(tr => {
+   const save = document.querySelector('.export-actions .MuiButton-contained');
+   const copy = document.querySelector('.export-copy-action');
+   const tick = tr.querySelector('.selection-tick');
+   const frames = [];
+   function sample() {
+     frames.push({ save: getComputedStyle(save).backgroundColor, label: getComputedStyle(save).color, copy: getComputedStyle(copy).color,
+       tick: parseFloat(getComputedStyle(tick).strokeDashoffset), opacity: Number(getComputedStyle(tr.cells[2]).opacity) });
+     tr.frameID = requestAnimationFrame(sample);
+   }
+   tr.frames = frames;
+   sample();
+ });
  await page.getByRole('checkbox', { name: '选择本页', exact: true }).click();
  await ready();
+ await page.waitForTimeout(300);
+ const frames = await row.evaluate(tr => { cancelAnimationFrame(tr.frameID); return tr.frames; });
+ for (const property of ['save', 'label', 'copy'])
+   assert.equal(new Set(frames.map(frame => frame[property])).size, 1, property + ' flashed while selecting entries');
+ if (!await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches))
+   assert(frames.some(({tick, opacity}) => tick > 0 && tick < 1 && opacity > 0.62 && opacity < 1), 'row and checkbox did not animate together');
  await page.getByRole('button', { name: '下一页', exact: true }).click();
  assert(await page.getByRole('checkbox', { name: /^导出 DOMAIN/ }).first().isChecked());
  await page.getByRole('button', { name: '上一页', exact: true }).click();

@@ -1,13 +1,15 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderWithProviders,
   screen,
   waitFor,
   act,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RuleUpdatesProvider } from "../hooks/useRuleUpdates";
 import ExportDialog from "./ExportDialog";
+import RuleLibrary from "./RuleLibrary";
 import { defaultSettings } from "../test-settings";
 import type {
   DomainRecord,
@@ -16,6 +18,9 @@ import type {
   RuleCategory,
   ScanTask,
 } from "../types";
+function render(ui: React.ReactElement) {
+  return renderWithProviders(ui, { wrapper: RuleUpdatesProvider });
+}
 const { mockAPI, mockCopy, mockDownload } = vi.hoisted(() => ({
   mockAPI: vi.fn(),
   mockCopy: vi.fn(async () => {}),
@@ -36,7 +41,6 @@ const task: ScanTask = {
   ip_count: 0,
   request_count: 1,
   pages: [],
-  matches: [],
 };
 const domains: DomainRecord[] = [
   {
@@ -112,7 +116,6 @@ describe("导出预览", () => {
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     if (mode === "merged") chooseMerged();
@@ -121,6 +124,98 @@ describe("导出预览", () => {
   function chooseMerged() {
     fireEvent.click(screen.getByRole("radio", { name: "抓取结果+开源规则库" }));
   }
+  it("再次点已选 Clash 才展开列表选项，其他格式始终使用完整内容", async () => {
+    show("observed");
+    const clash = screen.getByRole("radio", { name: "Clash / Mihomo YAML" });
+    const listOnly = () =>
+      screen.queryByRole("checkbox", { name: /只输出规则列表/ });
+    const latest = () =>
+      mockAPI.mock.calls.filter(([path]) => path === "/export").at(-1)?.[2];
+    await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
+    expect(listOnly()).toBeNull();
+    fireEvent.click(clash);
+    const label = screen.getByText(/只输出规则列表/);
+    fireEvent.click(label);
+    expect(listOnly()).toBeChecked();
+    fireEvent.click(label);
+    expect(listOnly()).not.toBeChecked();
+    fireEvent.click(listOnly()!);
+    await waitFor(() =>
+      expect(latest()).toMatchObject({ format: "clash", list_only: true }),
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Mihomo Rule Provider" }),
+    );
+    await waitFor(() => expect(listOnly()).toBeNull());
+    await waitFor(() =>
+      expect(latest()).toMatchObject({ format: "provider", list_only: false }),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /sing-box/ }));
+    await waitFor(() =>
+      expect(latest()).toMatchObject({ format: "singbox", list_only: false }),
+    );
+    fireEvent.click(clash);
+    expect(listOnly()).toBeNull();
+    fireEvent.keyDown(clash, { key: "Enter" });
+    expect(listOnly()).toBeChecked();
+    fireEvent.click(clash);
+    await waitFor(() => expect(listOnly()).toBeNull());
+  });
+  it("浮卡独立于设置和预览，点击外部或 Escape 仅收起浮卡", async () => {
+    show("observed");
+    await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
+    const clash = screen.getByRole("radio", { name: "Clash / Mihomo YAML" });
+    expect(screen.queryByRole("button", { name: "下载规则库" })).toBeNull();
+    fireEvent.click(clash);
+    const card = screen.getByRole("region", { name: "Clash 输出选项" });
+    expect(card.closest("#export-settings")).toBeNull();
+    fireEvent.keyDown(card, { key: "Escape" });
+    expect(card).not.toBeInTheDocument();
+    expect(clash).toHaveFocus();
+    chooseMerged();
+    const trigger = screen.getByRole("button", { name: "下载规则库" });
+    expect(trigger.closest(".export-category-row")).toContainElement(
+      screen.getByRole("combobox", { name: "规则分类" }),
+    );
+    fireEvent.click(trigger);
+    expect(
+      screen.getByRole("region", { name: "规则库下载" }),
+    ).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("textbox", { name: "文件名称" }));
+    expect(screen.queryByRole("region", { name: "规则库下载" })).toBeNull();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(mockAPI.mock.calls.some(([path]) => path === "/rules/sync")).toBe(
+      false,
+    );
+  });
+  it("切换范围、连续输入和整框勾选静默更新，拦住过期预览", async () => {
+    show("observed");
+    await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
+    const save = screen.getByRole("button", { name: "下载文件" });
+    const policy = screen.getByRole("textbox", { name: "策略组名称" });
+    expect(screen.queryByRole("button", { name: "查看策略组说明" })).toBeNull();
+    chooseMerged();
+    expect(save).toBeDisabled();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "抓取结果" }));
+    fireEvent.change(policy, { target: { value: "Team" } });
+    fireEvent.change(policy, { target: { value: "Team 2" } });
+    expect(save).toBeDisabled();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await waitFor(() => expect(save).toBeEnabled());
+    const suffix = screen.getByRole("checkbox", {
+      name: "域名范围使用 DOMAIN-SUFFIX",
+    });
+    fireEvent.click(screen.getByText("域名范围使用 DOMAIN-SUFFIX"));
+    expect(suffix).toBeChecked();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(
+      mockAPI.mock.calls.filter(([path]) => path === "/export").at(-1)?.[2],
+    ).toMatchObject({ policy: "Team 2", use_suffix: true });
+    fireEvent.click(screen.getByText("域名范围使用 DOMAIN-SUFFIX"));
+    expect(suffix).not.toBeChecked();
+  });
   it("暂无可用分类时提供下载，任一来源下载成功后即可使用", async () => {
     vi.useFakeTimers();
     let sources = emptySources;
@@ -141,7 +236,7 @@ describe("导出预览", () => {
             ? [cached]
             : [];
         if (path === "/rules/sync" && body?.source) {
-          return new Promise<void>((resolve, reject) => {
+          return new Promise<typeof sources>((resolve, reject) => {
             const id = body.source!;
             transfers.set(id, {
               complete: () => {
@@ -150,7 +245,7 @@ describe("导出预览", () => {
                     ? { ...source, category_count: 1, status: "ready" }
                     : source,
                 );
-                resolve();
+                resolve(sources);
               },
               fail: reject,
             });
@@ -168,19 +263,21 @@ describe("导出预览", () => {
     const input = screen.getByRole("combobox", { name: "规则分类" });
     expect(merge).toBeChecked();
     expect(input).toHaveAttribute("aria-invalid", "true");
-    fireEvent.click(screen.getByRole("button", { name: "查看规则库下载提示" }));
-    expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "本地暂无可用的规则分类，下载后可搜索并合并",
-    );
-    const button = screen.getByRole("button", {
-      name: /^下载规则库$/,
-    });
+    const button = screen.getByRole("button", { name: "下载规则库" });
     fireEvent.click(button);
+    const card = screen.getByRole("region", { name: "规则库下载" });
+    expect(transfers.size).toBe(0);
+    expect(card).toHaveTextContent("blackmatrix7");
+    expect(card).toHaveTextContent("v2fly");
+    fireEvent.click(screen.getByRole("button", { name: "全部下载" }));
     const progress = screen.getByRole("progressbar", {
       name: "正在下载规则库",
     });
-    expect(input.closest(".export-library-field")).toContainElement(progress);
-    expect(button).toBeDisabled();
+    expect(card).toContainElement(progress);
+    expect(input.closest(".export-library")).not.toContainElement(progress);
+    expect(button).toBeEnabled();
+    expect(screen.getByRole("button", { name: "全部下载" })).toBeDisabled();
+    expect(transfers.has("v2fly")).toBe(false);
     await act(async () => {
       transfers.get("blackmatrix7")!.complete();
     });
@@ -190,12 +287,15 @@ describe("导出预览", () => {
     });
     expect(progress).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "导出设置" }));
-    expect(progress).toBeInTheDocument();
+    expect(progress).not.toBeInTheDocument();
+    expect(button.closest("#export-settings")).toHaveAttribute("inert");
     expect(merge.closest("#export-settings")).toHaveAttribute("inert");
     expect(
       screen.getByLabelText("输出格式").closest("#export-settings"),
     ).toHaveAttribute("inert");
     fireEvent.click(screen.getByRole("button", { name: "导出设置" }));
+    fireEvent.click(button);
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
     await act(async () => {
       transfers.get("v2fly")!.fail(new Error("服务响应超时"));
     });
@@ -203,13 +303,99 @@ describe("导出预览", () => {
       screen.queryByRole("progressbar", { name: "正在下载规则库" }),
     ).toBeNull();
     expect(screen.queryByText(/服务响应超时/)).toBeNull();
-    expect(screen.queryByRole("button", { name: /^下载规则库$/ })).toBeNull();
+    const warning = screen.getByRole("button", { name: "v2fly 的规则库提示" });
+    fireEvent.click(warning);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("服务响应超时");
+    fireEvent.keyDown(warning, { key: "Escape" });
+    expect(warning).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "下载 v2fly" })).toBeEnabled();
+    expect(button).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "关闭规则库下载" }));
     expect(input).toHaveAttribute("aria-invalid", "false");
     fireEvent.change(input, { target: { value: category.name } });
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(
       screen.getByRole("option", { name: new RegExp(category.name) }),
     ).toBeInTheDocument();
+  });
+  it("手动检查不下载，全部下载只补缺，已缓存的停更来源跳过检查", async () => {
+    const cached = {
+      category_count: 5,
+      loaded_count: 5,
+      version: "one",
+      remote_version: "one",
+      status: "ready",
+    };
+    let items = [
+      { ...cached, id: "v2fly" },
+      {
+        ...cached,
+        id: "metacubex",
+        category_count: 0,
+        loaded_count: 0,
+        version: "",
+        remote_version: "",
+      },
+      {
+        ...cached,
+        id: "blackmatrix7",
+        archived_on: "2026-11-28",
+        remote_version: "different",
+      },
+    ];
+    const actions: string[] = [];
+    mockAPI.mockImplementation(
+      async (path: string, _method: string, body?: { source: string }) => {
+        if (path.startsWith("/rules/sources")) return items;
+        if (path === "/rules/categories") return [category];
+        if (path === "/rules/check") {
+          actions.push("check " + body!.source);
+          const current = items.find((s) => s.id === body!.source)!;
+          current.remote_version = current.id === "v2fly" ? "two" : "one";
+          return { ...current };
+        }
+        if (path === "/rules/sync") {
+          actions.push("sync " + body!.source);
+          items = items.map((s) =>
+            s.id === body!.source
+              ? {
+                  ...s,
+                  ...cached,
+                  version: s.remote_version || "one",
+                  remote_version: s.remote_version || "one",
+                }
+              : s,
+          );
+          return items;
+        }
+        return output;
+      },
+    );
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "下载规则库" }));
+    const refresh = await screen.findByRole("button", { name: "检查更新" });
+    const all = await screen.findByRole("button", { name: "全部下载" });
+    expect(actions).toEqual([]);
+    expect(screen.queryByRole("button", { name: /^更新 / })).toBeNull();
+    fireEvent.click(all);
+    await waitFor(() => expect(all).not.toBeInTheDocument());
+    expect(actions).toEqual(["sync metacubex"]);
+    expect(refresh).toBeEnabled();
+    fireEvent.click(refresh);
+    const update = await screen.findByRole("button", { name: "更新 v2fly" });
+    await waitFor(() => expect(update).toBeEnabled());
+    expect(actions).toEqual([
+      "sync metacubex",
+      "check v2fly",
+      "check metacubex",
+    ]);
+    expect(
+      screen.queryByRole("button", { name: "更新 blackmatrix7" }),
+    ).toBeNull();
+    fireEvent.click(update);
+    await waitFor(() => expect(update).not.toBeInTheDocument());
+    expect(actions.at(-1)).toBe("sync v2fly");
+    expect(refresh).toBeEnabled();
   });
   it("文件名称移到操作区，清空后禁用软件目录保存并保留默认文件名", async () => {
     vi.stubGlobal("castoriceDesktop", { version: "test" });
@@ -459,7 +645,7 @@ describe("导出预览", () => {
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
     );
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "观察域名使用 DOMAIN-SUFFIX" }),
+      screen.getByRole("checkbox", { name: "域名范围使用 DOMAIN-SUFFIX" }),
     );
     fireEvent.click(
       screen.getByRole("button", { name: "查看 DOMAIN-SUFFIX 提示" }),
@@ -488,6 +674,7 @@ describe("导出预览", () => {
       async (path: string, _method: string, body?: ExportJob) => {
         if (path === "/rules/categories") return [category()];
         if (path.startsWith("/rules/sources")) return [];
+        if (body?.mode === "observed") return output;
         if (body?.category_versions?.["v2fly:app"] !== version + ":hash")
           throw Object.assign(new Error("规则已更新"), { status: 409 });
         return { ...output, content: version };
@@ -495,25 +682,18 @@ describe("导出预览", () => {
     );
     render(
       <ExportDialog
-        task={{
-          ...task,
-          recommended_category: "v2fly:app",
-          matches: [
-            {
-              category_id: "v2fly:app",
-              relation: "target",
-              suitable: true,
-            } as ScanTask["matches"][number],
-          ],
-        }}
+        task={task}
         domains={domains}
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     chooseMerged();
+    fireEvent.change(screen.getByRole("combobox", { name: "规则分类" }), {
+      target: { value: "app" },
+    });
+    fireEvent.click(await screen.findByRole("option", { name: /app/ }));
     const button = screen.getByRole("button", { name: "下载文件" });
     await waitFor(() => expect(button).toBeEnabled());
     version = "two";
@@ -550,7 +730,7 @@ describe("导出预览", () => {
     fireEvent.click(copyButton);
     expect(mockCopy).toHaveBeenCalledWith("two");
   });
-  it("全部取消后仍可恢复条目，错误时禁止下载旧内容", async () => {
+  it("全部取消时不插入错误提示或显示旧文件，仍可恢复选择", async () => {
     render(
       <ExportDialog
         task={task}
@@ -558,7 +738,6 @@ describe("导出预览", () => {
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     const checkbox = await screen.findByRole("checkbox", {
@@ -568,14 +747,25 @@ describe("导出预览", () => {
       expect(screen.getByRole("button", { name: "下载文件" })).toBeEnabled(),
     );
     fireEvent.click(checkbox);
-    await screen.findByText("没有可导出的已选择域名规则");
+    expect(screen.getByText("最终导出 0 条")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "复制内容" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "下载文件" })).toBeDisabled();
     expect(checkbox).not.toBeChecked();
-    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("tab", { name: "文件内容" }));
+    expect(
+      screen.getByRole("region", { name: "规则文件预览" }),
+    ).not.toHaveTextContent("DOMAIN,example.com");
+    expect(screen.getByLabelText("总行数")).toHaveTextContent("0");
+    fireEvent.click(screen.getByRole("tab", { name: "条目与来源" }));
+    const restored = screen.getByRole("checkbox", {
+      name: "导出 DOMAIN,example.com",
+    });
+    fireEvent.click(restored);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "下载文件" })).toBeEnabled(),
     );
-    expect(checkbox).toBeChecked();
+    expect(restored).toBeChecked();
   });
   it("未下载规则库时保留观察预览，提供下载入口，不冒充合并结果", async () => {
     render(
@@ -585,7 +775,6 @@ describe("导出预览", () => {
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     chooseMerged();
@@ -636,7 +825,11 @@ describe("导出预览", () => {
           await new Promise((resolve) => setTimeout(resolve, 10));
           downloaded = true;
           updating = false;
-          return [];
+          return emptySources.map((s) =>
+            s.id === body?.source
+              ? { ...s, category_count: 1, status: "ready" }
+              : s,
+          );
         }
         return output;
       },
@@ -648,19 +841,25 @@ describe("导出预览", () => {
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     chooseMerged();
     fireEvent.click(await screen.findByRole("button", { name: "下载规则库" }));
-    await waitFor(() => expect(syncCalls).toHaveLength(2));
+    expect(syncCalls).toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: "下载 v2fly" }));
+    await waitFor(() => expect(syncCalls).toHaveLength(1));
     await waitFor(() =>
       expect(
         mockAPI.mock.calls.filter(([path]) => path === "/rules/categories")
           .length,
       ).toBeGreaterThan(1),
     );
-    expect(syncCalls).toEqual(["blackmatrix7", "v2fly"]);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "全部下载" })).toBeNull(),
+    );
+    expect(syncCalls).toEqual(["v2fly"]);
+    expect(screen.queryByRole("button", { name: "更新 v2fly" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "下载规则库" }));
     const input = screen.getByRole("combobox", { name: "规则分类" });
     fireEvent.change(input, { target: { value: "Exam" } });
     fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -705,7 +904,6 @@ describe("导出预览", () => {
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     await screen.findByRole("checkbox", {
@@ -777,7 +975,6 @@ describe("导出预览", () => {
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
@@ -792,6 +989,8 @@ describe("导出预览", () => {
     expect(numbers.textContent?.split("\n")[0]).toBe("401");
     expect(screen.getByLabelText("总行数")).toHaveTextContent("451");
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "每页行数" }));
+    expect(screen.queryByRole("option", { name: "100" })).toBeNull();
+    expect(screen.getByRole("option", { name: "500" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: "完整显示" }));
     expect(preview).toHaveTextContent("line-1");
     expect(preview).toHaveTextContent("line-451");
@@ -872,7 +1071,6 @@ describe("导出预览", () => {
         settings={defaultSettings}
         onClose={vi.fn()}
         notify={vi.fn()}
-        onRematch={vi.fn()}
       />,
     );
     await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
@@ -889,4 +1087,67 @@ describe("导出预览", () => {
       expect(screen.getByRole("button", { name: "下载文件" })).toBeDisabled(),
     );
   });
+});
+
+it("在规则库设置批量下载，切到导出预览后队列继续且进度和按钮同步", async () => {
+  const sources = emptySources.map((s) => ({
+    ...s,
+    name: s.id,
+    version: "",
+    loaded_count: 0,
+  }));
+  const requests: string[] = [];
+  let finish!: () => void;
+  mockAPI.mockImplementation(
+    async (path: string, _method: string, body?: { source: string }) => {
+      if (path.startsWith("/rules/sources"))
+        return sources.map((s) => ({ ...s }));
+      if (path.startsWith("/rules/categories")) return [];
+      if (path === "/rules/sync") {
+        const id = body!.source;
+        requests.push(id);
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        Object.assign(
+          sources.find((s) => s.id === id)!,
+          {
+            category_count: 1,
+            loaded_count: 1,
+            version: "same",
+            status: "ready",
+          },
+        );
+        return sources.map((s) => ({ ...s }));
+      }
+      return output;
+    },
+  );
+  const library = <RuleLibrary onClose={vi.fn()} notify={vi.fn()} />;
+  const view = render(library);
+  fireEvent.click(await screen.findByRole("button", { name: "全部下载" }));
+  expect(requests).toEqual(["blackmatrix7"]);
+  view.rerender(
+    <ExportDialog
+      task={task}
+      domains={domains}
+      settings={defaultSettings}
+      onClose={vi.fn()}
+      notify={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "抓取结果+开源规则库" }));
+  fireEvent.click(screen.getByRole("button", { name: "下载规则库" }));
+  expect(screen.getByRole("button", { name: "全部下载" })).toBeDisabled();
+  expect(
+    screen.getByRole("progressbar", { name: "正在下载规则库" }),
+  ).toBeVisible();
+  await act(async () => finish());
+  expect(requests).toEqual(["blackmatrix7", "v2fly"]);
+  expect(screen.getByRole("button", { name: "下载中 v2fly" })).toBeDisabled();
+  await act(async () => finish());
+  expect(screen.queryByRole("button", { name: "全部下载" })).toBeNull();
+  view.rerender(library);
+  expect(screen.queryByRole("button", { name: "全部下载" })).toBeNull();
+  expect(screen.getByRole("button", { name: "清理规则库" })).toBeEnabled();
 });

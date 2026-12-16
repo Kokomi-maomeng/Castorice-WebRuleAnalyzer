@@ -26,7 +26,6 @@ const done: ScanTask = {
   request_count: 2,
   ip_count: 0,
   pages: [],
-  matches: [],
 };
 
 it("清空覆盖全部已结束记录，确认前不删除，活动任务不可勾选", async () => {
@@ -170,4 +169,57 @@ it("搜索时保留当前记录，并忽略较早的搜索响应", async () => {
     screen.getByRole("button", { name: "打开历史 new.example" }),
   ).toBeInTheDocument();
   expect(screen.queryByText("没有匹配的历史")).not.toBeInTheDocument();
+});
+
+it("自动更新采集状态和数量，保留滚动与勾选，关闭后停止刷新", async () => {
+  vi.useFakeTimers();
+  try {
+    const live = {
+      ...done,
+      id: "live",
+      target_url: "https://live.example/",
+      status: "running",
+      recording_paused: true,
+    };
+    let rows = [live, done];
+    mockAPI.mockImplementation(async () => ({
+      items: rows,
+      total: rows.length,
+      finished_count: rows.filter((row) => row.status === "completed").length,
+    }));
+    const view = render(<HistoryDialog onClose={vi.fn()} onOpen={vi.fn()} />);
+    const advance = async (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await advance(300);
+    expect(screen.queryByRole("button", { name: "刷新历史" })).toBeNull();
+    expect(screen.getByText("记录已暂停")).toBeInTheDocument();
+    const list = screen.getByRole("region", { name: "历史列表" });
+    list.scrollTop = 50;
+    const checked = screen.getByRole("checkbox", {
+      name: "选择历史 example.com",
+    });
+    fireEvent.click(checked);
+    rows = [{ ...live, status: "completed", request_count: 45 }, done];
+    await advance(1200);
+    expect(screen.getByText(/45 条请求/)).toBeInTheDocument();
+    expect(screen.getByText(/2 条已结束/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "选择历史 live.example" }),
+    ).toBeEnabled();
+    expect(checked).toBeChecked();
+    expect(list.scrollTop).toBe(50);
+    rows = [done];
+    await act(async () => {
+      fireEvent.focus(window);
+    });
+    expect(screen.queryByText("live.example")).toBeNull();
+    view.unmount();
+    const reads = mockAPI.mock.calls.length;
+    await advance(10000);
+    expect(mockAPI.mock.calls.length).toBe(reads);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -112,7 +112,7 @@ try {
   assert((await page.getByRole('tooltip').innerText()).includes('默认精确 DOMAIN 更保守'));
   await page.mouse.move(10, 10);
   await page.getByRole('tooltip').waitFor({ state: 'hidden' });
-  await page.getByRole('checkbox', { name: '观察域名使用 DOMAIN-SUFFIX', exact: true }).click();
+  await page.getByRole('checkbox', { name: '域名范围使用 DOMAIN-SUFFIX', exact: true }).click();
   await ready();
   await suffix.click();
   await page.getByRole('tooltip').waitFor();
@@ -138,7 +138,7 @@ try {
     report.captureHint = true;
   }
   report.hints = { hover: true, click: true, escape: true, outsideClick: true };
-  await page.getByRole('checkbox', { name: '观察域名使用 DOMAIN-SUFFIX', exact: true }).click();
+  await page.getByRole('checkbox', { name: '域名范围使用 DOMAIN-SUFFIX', exact: true }).click();
   await ready();
   await page.getByRole('combobox', { name: '显示条目', exact: true }).click();
   assert.equal(await page.getByRole('option', { name: '已勾选', exact: true }).count(), 0);

@@ -25,6 +25,11 @@ async function reachable(control) {
 export async function verifyPageFind(page, output) {
   const search = page.getByRole('search', { name: '页面查找' });
   const input = search.getByRole('textbox', { name: '查找页面文字' });
+  const toggle = close(page, '页面查找');
+  await toggle.click();
+  await input.waitFor();
+  await toggle.click();
+  await search.waitFor({ state: 'hidden' });
   await page.keyboard.press('Control+f');
   await input.waitFor();
   const initial = await search.boundingBox();
@@ -43,8 +48,11 @@ export async function verifyPageFind(page, output) {
   await page.mouse.down();
   await page.mouse.move(handle.x + handle.width / 2 + 135, handle.y + handle.height / 2 + 120, { steps: 10 });
   await page.mouse.up();
-  const moved = await search.boundingBox();
-  assert(moved.x > initial.x + 95 && moved.y > initial.y + 85, 'The drag handle moves the search panel');
+  // WebKit may deliver the last pointer move before React commits its position.
+  await page.waitForFunction(({x, y}) => {
+    const moved = document.querySelector('.page-find-bar')?.getBoundingClientRect();
+    return moved && moved.x > x + 95 && moved.y > y + 85;
+  }, initial, {timeout: 3000});
   await page.setViewportSize({ width: 320, height: 260 });
   const small = await search.boundingBox();
   assert(small.x >= 0 && small.y >= 0 && small.x + small.width <= 320 && small.y + small.height <= 260, 'Dragged search stays within resized viewport');
@@ -78,7 +86,7 @@ export async function verifyModes(page) {
 export async function verifyRuleLibrary(page, output) {
   const source = {
     id: 'v2fly', name: 'v2fly', status: 'ready', loaded_count: 1, category_count: 1,
-    version: '0123456789abcdef', auto_update: false, license: 'MIT',
+    version: '0123456789abcdef', license: 'MIT',
     repository: 'https://github.com/v2fly/domain-list-community',
   };
   const raw = '# QA\ndomain:example.com\nfull:search.example.com\n';
@@ -204,7 +212,11 @@ export async function verifyRuleLibrary(page, output) {
     await close(confirmation, '确认清理').click();
     await confirmation.waitFor({ state: 'hidden' });
     assert.equal(cleared, 1);
+    await settings.getByRole('button', {name:'全部下载'}).waitFor();
+    assert(await close(settings, '清理规则库').isDisabled());
+    assert.equal(await close(library, '打开规则库设置').count(), 0);
     await closePanel().click();
+    await close(library, '打开规则库设置').waitFor();
     await library.getByText('尚未下载规则库').waitFor();
     await editor.waitFor({ state: 'hidden' });
     await close(library, '关闭规则库').click();
@@ -234,8 +246,8 @@ export async function verifyResponsive(page, output) {
     }));
     const compact = width / Number(state.zoom) <= 850;
     assert(state.scroll <= state.wide + 2, 'Workspace does not scroll horizontally: ' + JSON.stringify({ width, height, state }));
-    if (compact) await close(page, '分析 / 规则命中').click();
-    for (const label of [/网络请求/, /运行日志/, /规则命中/, /抓取流程/]) {
+    if (compact) await close(page, '实时分析').click();
+    for (const label of [/网络请求/, /已访问页面/, /运行日志/, /抓取流程/]) {
       const tab = page.getByRole('tab', { name: label });
       await tab.click();
       await page.getByRole('tabpanel', { name: label }).waitFor();

@@ -8,9 +8,8 @@ import {
 } from "react";
 import NumberedTextEditor, { SelectAllTextButton } from "./NumberedTextEditor";
 import RuleLibraryDivider from "./RuleLibraryDivider";
-import RuleLibrarySettings, {
-  type RuleSourceOperation,
-} from "./RuleLibrarySettings";
+import RuleLibrarySettings from "./RuleLibrarySettings";
+import useRuleUpdates from "../hooks/useRuleUpdates";
 import {
   Alert,
   Box,
@@ -43,18 +42,16 @@ interface Props {
   onExited?: () => void;
   onClose: () => void;
   notify: (s: string) => void;
-  onRematch: () => void;
-  initialCategory?: string;
-  expectedVersion?: string;
-  expectedPath?: string;
   zoom?: number;
 }
 export default function RuleLibrary(p: Props) {
-  const [sources, setSources] = useState<RuleSource[]>([]);
+  const updates = useRuleUpdates();
+  const { sources, setSources, revision } = updates;
+  const inFlightSources = updates.pending ? sources : undefined;
   const [categories, setCategories] = useState<RuleCategory[]>([]);
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
-  const [selected, setSelected] = useState(p.initialCategory || "");
+  const [selected, setSelected] = useState("");
   const [content, setContent] = useState<RuleCategory>();
   const [draft, setDraft] = useState("");
   const [incoming, setIncoming] = useState<RuleCategory>();
@@ -63,10 +60,10 @@ export default function RuleLibrary(p: Props) {
   );
   const latest = useRef({ content, draft });
   latest.current = { content, draft };
-  const [busy, setBusy] = useState("");
+  const [clearing, setClearing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [refreshCatalog, setRefreshCatalog] = useState(0);
+  const busy = clearing || !!updates.active;
   const [workspaceSize, setWorkspaceSize] = useState({ width: 0, height: 0 });
   const wide =
     !workspaceSize.width ||
@@ -81,7 +78,7 @@ export default function RuleLibrary(p: Props) {
   const [resizing, setResizing] = useState(false);
   const [categoryPreference, setCategoryPreference] = useState<number>();
   const size = workspaceSize.width || 1020;
-  const settingsWidth = Math.max(294, Math.min(340, size * 0.26));
+  const settingsWidth = Math.max(330, Math.min(372, size * 0.28));
   const available = size - (wide && settingsOpen ? settingsWidth : 0) - 14;
   const minCategoryWidth = 144;
   const maxCategoryWidth = Math.max(
@@ -156,6 +153,7 @@ export default function RuleLibrary(p: Props) {
     (s) => s.id === selected.split(":")[0],
   )?.version;
   useEffect(() => {
+    if (clearing) return;
     const controller = new AbortController();
     let catalog = "";
     let pending = false;
@@ -164,14 +162,16 @@ export default function RuleLibrary(p: Props) {
       pending = true;
       try {
         const request = { signal: controller.signal };
-        const s = await api<RuleSource[]>(
-          "/rules/sources",
-          "GET",
-          undefined,
-          request,
-        );
+        const s =
+          inFlightSources ??
+          (await api<RuleSource[]>(
+            "/rules/sources",
+            "GET",
+            undefined,
+            request,
+          ));
         if (controller.signal.aborted) return;
-        setSources(s);
+        if (!inFlightSources) setSources(s);
         const key = ruleCatalogKey(s);
         if (key === catalog) return;
         const c = await api<RuleCategory[]>(
@@ -196,7 +196,7 @@ export default function RuleLibrary(p: Props) {
       clearTimeout(timer);
       clearInterval(interval);
     };
-  }, [query, refreshCatalog]);
+  }, [query, revision, inFlightSources, setSources, clearing]);
   useEffect(() => {
     if (!selected) return;
     let cancelled = false;
@@ -263,37 +263,13 @@ export default function RuleLibrary(p: Props) {
       cancelled = true;
     };
   }, [selected, selectedVersion]);
-  async function action(
-    id: string,
-    operation: RuleSourceOperation,
-    enabled?: boolean,
-  ) {
-    setBusy(id);
-    setError("");
-    try {
-      await api(
-        "/rules/" + (operation === "auto" ? "auto-update" : operation),
-        operation === "auto" ? "PUT" : "POST",
-        { source: id, ...(operation === "auto" ? { enabled } : {}) },
-        { timeoutMs: operation === "sync" ? 610_000 : 35_000 },
-      );
-      if (operation === "sync") {
-        p.notify("规则原文与索引已更新到本地");
-        p.onRematch();
-      }
-      if (operation === "check") p.notify("已检查上游可达性与最新版本");
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setRefreshCatalog((previous) => previous + 1);
-      setBusy("");
-    }
-  }
   async function clearLibrary() {
-    setBusy("clear");
+    setClearing(true);
     setClearError("");
     try {
       await api("/rules/cache", "DELETE");
+      updates.clearErrors();
+      setSources([]);
       setCategories([]);
       setSelected("");
       setContent(undefined);
@@ -304,12 +280,10 @@ export default function RuleLibrary(p: Props) {
       setError("");
       setConfirmClear(false);
       p.notify("已清理本地规则库");
-      p.onRematch();
     } catch (e) {
       setClearError(errorMessage(e));
     } finally {
-      setRefreshCatalog((previous) => previous + 1);
-      setBusy("");
+      setClearing(false);
     }
   }
   const list = categories.filter(
@@ -324,19 +298,6 @@ export default function RuleLibrary(p: Props) {
         "/" +
         content.path.split("/").map(encodeURIComponent).join("/")
       : "";
-  const expectedVersion =
-    selected === p.initialCategory ? p.expectedVersion : undefined;
-  const historySource = sources.find((s) => s.id === selected.split(":")[0]);
-  const expectedURL =
-    expectedVersion && /^[a-f0-9]{40}$/i.test(expectedVersion) && historySource
-      ? historySource.repository +
-        (p.expectedPath
-          ? "/blob/" +
-            expectedVersion +
-            "/" +
-            p.expectedPath.split("/").map(encodeURIComponent).join("/")
-          : "/tree/" + expectedVersion)
-      : undefined;
   return (
     <Dialog
       aria-labelledby="rule-library-title"
@@ -469,13 +430,13 @@ export default function RuleLibrary(p: Props) {
               {!list.length && (
                 <Box sx={{ p: 2 }}>
                   <Typography color="text.secondary">
-                    {sources.some((s) => s.status === "syncing")
+                    {updates.active && !updates.checking
                       ? "规则库正在下载，完成后即可搜索"
                       : sources.some((s) => s.category_count)
                         ? "没有匹配分类或域名"
                         : "尚未下载规则库"}
                   </Typography>
-                  {!sources.some((s) => s.category_count) && (
+                  {!settingsOpen && !sources.some((s) => s.category_count) && (
                     <Button
                       sx={{ mt: 1 }}
                       onClick={() => {
@@ -483,7 +444,7 @@ export default function RuleLibrary(p: Props) {
                         settingsToggle.current?.focus({ preventScroll: true });
                       }}
                     >
-                      下载 / 自动更新设置
+                      打开规则库设置
                     </Button>
                   )}
                 </Box>
@@ -533,6 +494,7 @@ export default function RuleLibrary(p: Props) {
                 </Box>
               )}
               <Tooltip
+                placement="top"
                 title={settingsOpen ? "收起规则库设置" : "展开规则库设置"}
               >
                 <IconButton
@@ -557,28 +519,6 @@ export default function RuleLibrary(p: Props) {
               inert={!wide && settingsOpen}
               aria-hidden={!wide && settingsOpen}
             >
-              {expectedVersion &&
-                !loading &&
-                content?.version !== expectedVersion && (
-                  <Alert severity="warning">
-                    历史匹配版本 {expectedVersion.slice(0, 8)}。
-                    {content
-                      ? `下方为当前缓存 ${content.version.slice(0, 8)}`
-                      : "该版本的分类原文在本地不可用"}
-                    {expectedURL && (
-                      <>
-                        {" "}
-                        <Link
-                          href={expectedURL}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          查看历史上游版本
-                        </Link>
-                      </>
-                    )}
-                  </Alert>
-                )}
               {incoming && (
                 <Alert
                   severity="info"
@@ -626,7 +566,7 @@ export default function RuleLibrary(p: Props) {
                     color="text.secondary"
                     sx={{ px: 1.5 }}
                   >
-                    草稿在本窗口内保留，可切换分类后继续编辑。规则匹配使用缓存原文
+                    草稿在本窗口内保留，可切换分类后继续编辑。合并导出使用缓存原文
                   </Typography>
                   <Stack
                     direction="row"
@@ -702,10 +642,8 @@ export default function RuleLibrary(p: Props) {
             <RuleLibrarySettings
               id={settingsID}
               sources={sources}
-              busy={busy}
-              onSourceAction={(id, operation, enabled) =>
-                void action(id, operation, enabled)
-              }
+              updates={updates}
+              clearing={clearing}
               onClear={() => {
                 setClearError("");
                 setConfirmClear(true);
@@ -727,7 +665,7 @@ export default function RuleLibrary(p: Props) {
         <DialogTitle id="clear-library-title">清理规则库</DialogTitle>
         <DialogContent dividers>
           <Typography id="clear-library-description" variant="body2">
-            此操作会移除已下载的规则。自动更新开关会保留，已开启的来源会重新下载
+            此操作会移除本地已下载的规则和原文。需要时可重新下载。
           </Typography>
           {clearError && (
             <Alert severity="error" sx={{ mt: 1 }}>
@@ -738,7 +676,7 @@ export default function RuleLibrary(p: Props) {
         <DialogActions>
           <Button
             autoFocus
-            disabled={!!busy}
+            disabled={busy}
             onClick={() => setConfirmClear(false)}
           >
             取消
@@ -746,12 +684,10 @@ export default function RuleLibrary(p: Props) {
           <Button
             color="error"
             variant="contained"
-            disabled={
-              !!busy || sources.some((source) => source.status === "syncing")
-            }
+            disabled={busy}
             onClick={() => void clearLibrary()}
           >
-            {busy === "clear" ? "正在清理…" : "确认清理"}
+            {clearing ? "正在清理…" : "确认清理"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -771,7 +707,7 @@ export default function RuleLibrary(p: Props) {
           <Box component="pre" sx={{ fontSize: 12 }}>
             {details === "license"
               ? source?.license_text || "请更新来源以获取许可证"
-              : "以下条目不参与域名匹配或转换，原文件中仍完整保留\n\n" +
+              : "以下条目不参与规则转换，原文件中仍完整保留\n\n" +
                 (content?.warnings?.map(tipText).join("\n") || "")}
           </Box>
         </DialogContent>

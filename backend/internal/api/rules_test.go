@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +42,7 @@ func TestMergedExportRejectsStaleSelectedVersion(t *testing.T) {
 	}
 }
 
-func TestRuleContentSearchAndUpdatePreference(t *testing.T) {
+func TestRuleContentSearchAndManualUpdates(t *testing.T) {
 	s, _ := testAPI(t)
 	raw := "# preserved YAML\npayload:\n  - DOMAIN-SUFFIX,facebook.com\n  - IP-CIDR,1.2.3.0/24\n"
 	category := model.RuleCategory{ID: "blackmatrix7:Facebook", Name: "Facebook", Source: "blackmatrix7", Version: "abc", Raw: raw, Format: "yaml", Loaded: true}
@@ -68,17 +67,21 @@ func TestRuleContentSearchAndUpdatePreference(t *testing.T) {
 	if err != nil || result.Data.Raw != raw {
 		t.Fatal("raw bytes changed", err, result)
 	}
-	r = request(t, s, "PUT", "/api/rules/auto-update", `{"source":"blackmatrix7","enabled":true}`, false)
-	r.Body.Close()
-	if r.StatusCode != 403 {
-		t.Fatal("unprotected update preference")
-	}
 	r = request(t, s, "PUT", "/api/rules/auto-update", `{"source":"blackmatrix7","enabled":true}`, true)
 	r.Body.Close()
-	if r.StatusCode != 200 || !slices.ContainsFunc(s.Rules.Sources(), func(source model.RuleSource) bool {
-		return source.ID == "blackmatrix7" && source.AutoUpdate && source.ArchivedOn == "2026-11-28"
-	}) {
-		t.Fatal("preference not saved")
+	if r.StatusCode != 404 && r.StatusCode != 405 {
+		t.Fatal("retired update preference still available", r.StatusCode)
+	}
+	r = request(t, s, "POST", "/api/rules/check", `{"source":"v2fly"}`, false)
+	r.Body.Close()
+	if r.StatusCode != 403 {
+		t.Fatal("unprotected manual check")
+	}
+	r = request(t, s, "GET", "/api/rules/sources?compact=true", "", false)
+	data, _ = io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != 200 || strings.Contains(string(data), "auto_update") || !strings.Contains(string(data), "2026-11-28") {
+		t.Fatal("unexpected source metadata", string(data))
 	}
 	r = request(t, s, "GET", "/api/rules/content?id=missing", "", false)
 	r.Body.Close()

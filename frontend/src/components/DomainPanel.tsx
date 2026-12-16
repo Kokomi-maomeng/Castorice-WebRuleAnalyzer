@@ -35,7 +35,7 @@ import { copy } from "../services/api";
 import useRangeSelection from "../hooks/useRangeSelection";
 import { isExportable, time } from "../utils/format";
 import { selectAllInList } from "../utils/selection";
-import "../styles/domains-v2.css";
+import "../styles/domains.css";
 
 const sortLabels = { name: "字母顺序", count: "请求次数", time: "发现时间" };
 type Sort = keyof typeof sortLabels;
@@ -43,7 +43,7 @@ const directions = ["default", "ascending", "descending"] as const;
 
 interface Props {
   domains: DomainRecord[];
-  task?: Pick<ScanTask, "domain_count" | "matches">;
+  task?: Pick<ScanTask, "domain_count">;
   syncingResults?: boolean;
   excluded: Set<string>;
   onSelect: (hosts: readonly string[], selected: boolean) => void;
@@ -109,11 +109,6 @@ export default function DomainPanel(p: Props) {
     isSelected: (host) => !p.excluded.has(host),
     onSelect: p.onSelect,
   });
-  const matched = useMemo(
-    () => new Set(p.task?.matches.flatMap((m) => m.matched_domains) || []),
-    [p.task?.matches],
-  );
-
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus({ preventScroll: true });
   }, [searchOpen]);
@@ -285,6 +280,9 @@ export default function DomainPanel(p: Props) {
               <Box
                 key={d.hostname}
                 className="domain-row motion-row"
+                data-selected={
+                  exportable ? !p.excluded.has(d.hostname) : undefined
+                }
                 sx={{
                   borderBottom: 1,
                   borderColor: "divider",
@@ -331,15 +329,6 @@ export default function DomainPanel(p: Props) {
                           component="span"
                           size="small"
                           label="非完整域名，无法导出"
-                        />
-                      )}
-                      {matched.has(d.hostname) && (
-                        <Chip
-                          component="span"
-                          label="规则命中"
-                          color="secondary"
-                          size="small"
-                          variant="outlined"
                         />
                       )}
                     </Stack>

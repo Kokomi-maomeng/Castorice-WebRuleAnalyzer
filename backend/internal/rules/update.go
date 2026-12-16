@@ -3,76 +3,11 @@ package rules
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 )
 
-// SetAutoUpdate persists the preference before waking the service-owned worker.
-func (m *Manager) SetAutoUpdate(id string, enabled bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	source, ok := m.sources[id]
-	if !ok {
-		return errors.New("未知规则源")
-	}
-	source.AutoUpdate = enabled
-	if enabled {
-		source.SyncAttemptAt = nil
-	}
-	if err := m.store.SaveSource(source, nil, false); err != nil {
-		return err
-	}
-	m.sources[id] = source
-	select {
-	case m.wake <- struct{}{}:
-	default:
-	}
-	return nil
-}
-
-// Run is tied to the application's lifetime, never a detached scheduled task.
-// Enabling initializes immediately; thereafter checks run daily, retrying errors
-// at most hourly. Each failed atomic update preserves the previous snapshot.
-func (m *Manager) Run(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		for _, source := range m.Sources() {
-			if ctx.Err() != nil {
-				return
-			}
-			if !source.AutoUpdate {
-				continue
-			}
-			if !syncDue(source, time.Now()) {
-				continue
-			}
-			attempt, cancel := context.WithTimeout(ctx, 10*time.Minute)
-			_ = m.Sync(attempt, source.ID)
-			cancel()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		case <-m.wake:
-		}
-	}
-}
-
-func syncDue(source model.RuleSource, now time.Time) bool {
-	if source.SyncAttemptAt == nil {
-		return true
-	}
-	if source.Status == "cached" || source.Status == "error" {
-		return now.Sub(*source.SyncAttemptAt) >= time.Hour
-	}
-	return source.Version == "" || source.LoadedCount < source.CategoryCount ||
-		source.RemoteVersion != "" && source.RemoteVersion != source.Version ||
-		now.Sub(*source.SyncAttemptAt) >= 24*time.Hour
-}
-
+// Check only reads the remote head. The installed snapshot changes on explicit Sync.
 func (m *Manager) Check(ctx context.Context, id string) (model.RuleSource, error) {
 	if !m.operation.TryLock() {
 		return model.RuleSource{}, errors.New("规则库正在更新或加载")
@@ -84,27 +19,33 @@ func (m *Manager) Check(ctx context.Context, id string) (model.RuleSource, error
 	if !ok {
 		return source, errors.New("未知规则源")
 	}
-	version, err := m.sourceCommit(ctx, source)
-	now := time.Now().UTC()
-	source.CheckedAt = &now
+	if source.ArchivedOn != "" {
+		return source, nil
+	}
+	err := m.checkHead(ctx, &source)
 	if err != nil {
 		source.Error = err.Error()
-	} else {
-		source.RemoteVersion = version
+	} else if source.Status != "cache_invalid" {
 		source.Error = ""
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	source.AutoUpdate = m.sources[id].AutoUpdate
-	if e := m.store.SaveSource(source, nil, false); e != nil {
-		return source, e
-	}
-	m.sources[id] = source
-	if err == nil && source.AutoUpdate && version != source.Version {
-		select {
-		case m.wake <- struct{}{}:
-		default:
+		if source.Version != "" {
+			source.Status = "ready"
+		} else {
+			source.Status = "not_initialized"
 		}
 	}
+	if e := m.saveMetadata(source); e != nil {
+		return source, e
+	}
 	return source, err
+}
+
+// The caller owns operation. Persist just the source and leave its categories intact.
+func (m *Manager) saveMetadata(source model.RuleSource) error {
+	if err := m.store.SaveSource(source, nil, false); err != nil {
+		return m.fail(source, err)
+	}
+	m.mu.Lock()
+	m.sources[source.ID] = source
+	m.mu.Unlock()
+	return nil
 }

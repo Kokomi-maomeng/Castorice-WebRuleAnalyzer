@@ -3,7 +3,6 @@ package scanner
 import (
 	"context"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
-	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/rules"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
 	"net/http"
@@ -40,15 +39,11 @@ func TestExploreCanonicalRedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	rm, err := rules.NewManager(st)
-	if err != nil {
-		t.Fatal(err)
-	}
 	mappings := map[string]netip.Addr{}
 	for _, h := range []string{"scan.test", "www.scan.test"} {
 		mappings[h+":"+u.Port()] = netip.MustParseAddr("127.0.0.1")
 	}
-	m := NewManager(st, rm, Engine{Policy: security.Policy{TestMappings: mappings}, SessionDir: filepath.Join(t.TempDir(), "sessions")})
+	m := NewManager(st, Engine{Policy: security.Policy{TestMappings: mappings}, SessionDir: filepath.Join(t.TempDir(), "sessions")})
 	defer m.Close()
 	o := model.DefaultOptions()
 	o.Mode = "explore"
@@ -62,17 +57,17 @@ func TestExploreCanonicalRedirect(t *testing.T) {
 	}
 	done := waitTask(t, m, task.ID)
 	visited := 0
-	canonicalSkipped := false
+	visitedSecond := false
 	for _, p := range done.Pages {
 		if p.Status == "visited" {
 			visited++
 		}
-		if strings.Contains(p.URL, "www.scan.test") && strings.HasSuffix(p.URL, "/second") && p.Status == "skipped" {
-			canonicalSkipped = true
+		if p.URL == "http://www.scan.test:"+u.Port()+"/second" && p.Status == "visited" {
+			visitedSecond = true
 		}
 	}
-	t.Logf("AUDIT canonical redirect: status=%s visited=%d canonical_link_skipped=%v pages=%+v", done.Status, visited, canonicalSkipped, done.Pages)
-	if canonicalSkipped || visited != 2 || done.EndReason != "completed" || done.CanonicalHost != "www.scan.test" {
+	t.Logf("AUDIT canonical redirect: status=%s visited=%d visited_second=%v pages=%+v", done.Status, visited, visitedSecond, done.Pages)
+	if !visitedSecond || visited != 2 || done.EndReason != "completed" {
 		t.Fatal("canonical redirect did not continue", done)
 	}
 }

@@ -22,10 +22,12 @@ type RequestSummary struct {
 	PendingPages     int `json:"pending_pages"`
 }
 
-func (s *RequestSummary) AddPage(status string) {
-	switch status {
-	case "visited":
+func (s *RequestSummary) AddPage(page PageRecord) {
+	// A failed revisit changes the latest status but keeps the earlier visit.
+	if page.Visits > 0 || page.Status == "visited" {
 		s.VisitedPages++
+	}
+	switch page.Status {
 	case "failed":
 		s.FailedPages++
 	case "blocked":

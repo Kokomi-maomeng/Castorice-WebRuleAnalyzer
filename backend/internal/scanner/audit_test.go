@@ -2,12 +2,14 @@ package scanner
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
+	"github.com/chromedp/cdproto/page"
 )
 
 func TestPageCoverageSeparatesRedactedPages(t *testing.T) {
@@ -21,7 +23,7 @@ func TestPageCoverageSeparatesRedactedPages(t *testing.T) {
 	r.saveInteractivePage(two, model.PageRecord{Status: "visited"})
 	r.saveInteractivePage(one, model.PageRecord{Status: "visited"})
 	r.saveInteractivePage(navigationURL("https://example.com/#/articles?page=3"), model.PageRecord{Status: "visited"})
-	if len(r.task.Pages) != 3 || !r.pageLimit {
+	if len(r.task.Pages) != 3 || !r.pageLimit || r.task.Pages[0].Visits != 2 || r.task.Pages[1].Visits != 1 {
 		t.Fatalf("unexpected navigation coverage: %+v", r.task.Pages)
 	}
 }
@@ -75,5 +77,49 @@ func TestDiagnosisSharesAnswerSetAndSuppressesExternalLookup(t *testing.T) {
 	}
 	if !hasOnlyFakeAndPublic([]netip.Addr{netip.MustParseAddr("198.18.0.1"), netip.MustParseAddr("1.1.1.1")}, security.Policy{}) {
 		t.Fatal("a known Fake-IP with a public answer should allow the configured fallback")
+	}
+}
+
+func TestPageRevisitKeepsSuccessfulCount(t *testing.T) {
+	r := newRuntime(model.ScanTask{Options: model.ScanOptions{MaxPages: 4}})
+	page := navigationURL("https://example.test/")
+	r.saveInteractivePage(page, model.PageRecord{Status: "visited"})
+	r.saveInteractivePage(page, model.PageRecord{Status: "failed"})
+	task := r.snapshot()
+	if len(task.Pages) != 1 || task.Pages[0].Visits != 1 || task.Summary.VisitedPages != 1 || task.Summary.FailedPages != 1 {
+		t.Fatalf("inconsistent revisit: %+v", task)
+	}
+}
+
+func TestPageVisitsSurviveManySkippedLinks(t *testing.T) {
+	r := newRuntime(model.ScanTask{Options: model.ScanOptions{MaxPages: 2}})
+	for i := 0; i < 1100; i++ {
+		r.page(fmt.Sprintf("https://example.test/path/%d", i), 1, "skipped", "fixture")
+	}
+	for _, url := range []string{"https://example.test/one", "https://example.test/two"} {
+		r.page(url, 1, "visiting", "")
+		r.page(url, 1, "visited", "")
+	}
+	if len(r.task.Pages) > 1000 || r.snapshot().Summary.VisitedPages != 2 {
+		t.Fatal("skipped links displaced visits")
+	}
+}
+
+func TestRoutesDuringInitialDocument(t *testing.T) {
+	for _, status := range []int{200, 503} {
+		r := newRuntime(model.ScanTask{MainStatus: status, Options: model.ScanOptions{Mode: "interactive", MaxPages: 4}})
+		r.pageRequest = "main"
+		r.pageURL = navigationURL("https://example.test/")
+		for _, path := range []string{"", "a", "b", "a", "a"} {
+			r.onEvent(&page.EventNavigatedWithinDocument{URL: "https://example.test/" + path})
+		}
+		r.finishInteractiveDocument(nil, false)
+		pages := r.task.Pages
+		if status == 200 && (len(pages) != 3 || pages[0].Visits != 1 || pages[1].Visits != 2 || pages[2].Visits != 1) {
+			t.Fatalf("wrong early route visits: %+v", pages)
+		}
+		if status == 503 && (len(pages) != 1 || pages[0].Visits != 0) {
+			t.Fatalf("failed document produced visits: %+v", pages)
+		}
 	}
 }

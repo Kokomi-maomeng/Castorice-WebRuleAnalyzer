@@ -27,7 +27,6 @@ const task: ScanTask = {
   domain_count: 1,
   ip_count: 0,
   pages: [],
-  matches: [],
 };
 class FakeEventSource {
   static OPEN = 1;
@@ -335,7 +334,7 @@ describe("重置工作区", () => {
         ),
       ).toBe(true),
     );
-    fireEvent.click(screen.getByRole("button", { name: "分析 / 规则命中" }));
+    fireEvent.click(screen.getByRole("button", { name: "实时分析" }));
     respond?.(task);
     await screen.findByText("扫描完成");
     expect(view.container.querySelector(".workspace")).toHaveAttribute(

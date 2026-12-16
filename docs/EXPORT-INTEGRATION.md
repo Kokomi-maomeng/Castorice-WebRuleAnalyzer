@@ -4,7 +4,9 @@
 
 ## Clash / Mihomo
 
-在客户端配置的 `proxy-groups` 中找到已有的策略名称，例如 `PROXY`，在导出时填写同一名称。把规则文件的 `rules` 条目并入现有 `rules` 段。选择“仅列表”可直接复制列表项。
+在「输出格式」选中「Clash / Mihomo YAML」后，再点一次展开选项。若已有配置包含 `rules:`，可勾选「只输出规则列表」并核对缩进。其他两种格式不受此设置影响。
+
+在客户端配置的 `proxy-groups` 中找到已有的策略名称，例如 `PROXY`，在导出时填写同一名称。把规则文件的 `rules` 条目并入现有 `rules` 段。再次点击已选的「Clash / Mihomo YAML」，勾选「只输出规则列表（不含 rules:）」即可直接复制列表项。
 
 ## Rule Provider
 

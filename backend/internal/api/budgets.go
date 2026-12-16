@@ -31,7 +31,7 @@ func apiBudgets(next http.Handler) http.Handler {
 			slots, budget = expensive, 35*time.Second
 		case path == "/api/storage/compact":
 			slots, budget = expensive, 90*time.Second
-		case path == "/api/rules/categories" || path == "/api/export" || path == "/api/rules/match":
+		case path == "/api/rules/categories" || path == "/api/export":
 			slots = expensive
 		}
 		select {

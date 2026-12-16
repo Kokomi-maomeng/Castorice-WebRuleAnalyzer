@@ -55,7 +55,7 @@ func TestDLCBoundsAndCancellation(t *testing.T) {
 		t.Fatal("memo bypassed include depth")
 	}
 }
-func TestClearPreservesSourcePreferencesAcrossRestart(t *testing.T) {
+func TestClearRemovesLegacyUpdatePreferencesAcrossRestart(t *testing.T) {
 	s, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestClearPreservesSourcePreferencesAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = m.SetAutoUpdate("v2fly", true); err != nil {
+	if _, err = s.DB.Exec(`INSERT OR REPLACE INTO rule_sources VALUES('v2fly','{"id":"v2fly","version":"old","auto_update":true}')`); err != nil {
 		t.Fatal(err)
 	}
 	if err = m.Clear(); err != nil {
@@ -76,8 +76,8 @@ func TestClearPreservesSourcePreferencesAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, src := range reloaded.Sources() {
-		if src.AutoUpdate != (src.ID == "v2fly") {
-			t.Fatalf("preference lost: %+v", src)
+		if src.Version != "" || src.Status != "not_initialized" || src.RemoteVersion != "" || src.CheckedAt != nil {
+			t.Fatalf("metadata survived clear: %+v", src)
 		}
 	}
 }

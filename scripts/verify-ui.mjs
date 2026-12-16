@@ -100,10 +100,11 @@ try {
  assert.equal(await page.getByRole('button', { name: '下载', exact: true }).count(), 0);
  await editor.evaluate(e => { e.scrollTop = 0; });
  await page.screenshot({ path: path.join(output, 'facebook-original.png') });
- await page.getByLabel('自动更新到本地', { exact: true }).first().waitFor();
- assert.equal(await page.getByLabel('自动更新到本地', { exact: true }).count(), 2);
+ const check = page.getByRole('button', { name: '检查更新', exact: true });
+ await check.waitFor();
+ assert.equal(await check.count(), 1);
  await page.getByRole('button', { name: '收起规则库设置', exact: true }).click();
- assert.equal(await page.getByLabel('自动更新到本地', { exact: true }).count(), 0);
+ assert.equal(await check.count(), 0);
  await page.getByRole('button', { name: '展开规则库设置', exact: true }).click();
  await page.setViewportSize({ width: 390, height: 844 });
  await page.screenshot({ path: path.join(output, 'facebook-phone.png') });
