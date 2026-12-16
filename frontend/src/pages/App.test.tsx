@@ -404,11 +404,13 @@ it("在软件设置切换各模式参数，从标题栏单独打开网络诊断"
   expect(quick).not.toBeChecked();
   expect(depth).toBeChecked();
   fireEvent.click(quick);
+  const modeHint = await screen.findByText(/加载一个页面，短暂观察/);
   const settings = await screen.findByRole("button", { name: "软件设置" });
   const networkButton = screen.getByRole("button", { name: "网络诊断" });
   expect(networkButton.nextElementSibling).toBe(settings);
   fireEvent.click(settings);
   const config = await screen.findByRole("dialog", { name: "软件设置" });
+  await waitFor(() => expect(modeHint).not.toBeInTheDocument());
   const panel = within(config);
   expect(panel.queryByRole("button", { name: "网络诊断" })).toBeNull();
   expect(panel.getByLabelText("每页最长观察 / 秒")).toBeInTheDocument();

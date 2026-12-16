@@ -36,7 +36,7 @@ export default function SegmentedControl<T extends string>({
   const pinned = hint?.pinned;
   useEffect(() => {
     if (!pinned) return;
-    function dismissOutside(event: PointerEvent) {
+    function dismissOutside(event: Event) {
       if (
         event.target instanceof Node &&
         !group.current?.contains(event.target)
@@ -46,10 +46,15 @@ export default function SegmentedControl<T extends string>({
     function dismissOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") setHint(undefined);
     }
-    document.addEventListener("pointerdown", dismissOutside);
+    // Keyboard and accessibility activation can move focus or click without a pointer event.
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside, true);
+    document.addEventListener("click", dismissOutside, true);
     document.addEventListener("keydown", dismissOnEscape);
     return () => {
-      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside, true);
+      document.removeEventListener("click", dismissOutside, true);
       document.removeEventListener("keydown", dismissOnEscape);
     };
   }, [pinned]);
