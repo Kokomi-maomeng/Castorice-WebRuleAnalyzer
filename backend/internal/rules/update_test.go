@@ -102,7 +102,7 @@ func sourceForTest(t *testing.T, m *rules.Manager, id string) model.RuleSource {
 }
 
 func TestManualCheckDoesNotDownloadOrReplaceSnapshot(t *testing.T) {
-	store, err := storage.Open(filepath.Join(t.TempDir(), "rules.db"))
+	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestManualCheckDoesNotDownloadOrReplaceSnapshot(t *testing.T) {
 }
 
 func TestDownloadUsesCheckedSourceAndLeavesUnchangedFilesAlone(t *testing.T) {
-	store, err := storage.Open(filepath.Join(t.TempDir(), "rules.db"))
+	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestDownloadUsesCheckedSourceAndLeavesUnchangedFilesAlone(t *testing.T) {
 }
 
 func TestCheckCannotRaceDownload(t *testing.T) {
-	store, err := storage.Open(filepath.Join(t.TempDir(), "rules.db"))
+	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

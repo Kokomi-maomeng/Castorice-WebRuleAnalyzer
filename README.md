@@ -93,7 +93,7 @@ Compose 默认发布到宿主机回环地址，持久卷保存数据和首次生
 
 ## 开发与验证
 
-需要 Go 1.26.11+、Node 24+；依赖版本锁定。
+需要 Go 1.26.12+、Node 24+；依赖版本锁定。
 
 ```powershell
 ./scripts/test.ps1 -Browser -LiveRules -LiveDNS
