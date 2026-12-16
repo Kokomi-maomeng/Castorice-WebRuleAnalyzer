@@ -28,7 +28,6 @@ type Manager struct {
 	client     *http.Client
 	sources    map[string]model.RuleSource
 	categories map[string]model.RuleCategory
-	wake       chan struct{}
 }
 
 const (
@@ -41,7 +40,7 @@ func defaults() []model.RuleSource {
 	return []model.RuleSource{
 		{ID: "v2fly", Name: "v2fly / domain-list-community", Repository: "https://github.com/" + v2flyRepo, License: "MIT", Status: "not_initialized"},
 		{ID: "metacubex", Name: "MetaCubeX / meta-rules-dat", Repository: "https://github.com/" + metaRepo, License: "GPL-3.0", Status: "not_initialized"},
-		{ID: "blackmatrix7", Name: "blackmatrix7 / ios_rule_script", Repository: "https://github.com/" + blackmatrixRepo, License: "GPL-2.0（另见上游声明）", ArchivedOn: "2026-11-28", Status: "not_initialized"},
+		{ID: "blackmatrix7", Name: "blackmatrix7 / ios_rule_script", Repository: "https://github.com/" + blackmatrixRepo, License: "GPL-2.0", ArchivedOn: "2026-11-28", Status: "not_initialized"},
 	}
 }
 
@@ -57,7 +56,7 @@ func WithHTTPClient(client *http.Client) Option {
 }
 
 func NewManager(store *storage.Store, options ...Option) (*Manager, error) {
-	m := &Manager{store: store, client: &http.Client{Timeout: 90 * time.Second}, sources: map[string]model.RuleSource{}, categories: map[string]model.RuleCategory{}, wake: make(chan struct{}, 1)}
+	m := &Manager{store: store, client: &http.Client{Timeout: 90 * time.Second}, sources: map[string]model.RuleSource{}, categories: map[string]model.RuleCategory{}}
 	for _, option := range options {
 		option(m)
 	}
@@ -122,14 +121,12 @@ func (m *Manager) Sources() []model.RuleSource {
 	}
 	return out
 }
-func (m *Manager) Categories(loadedOnly bool) []model.RuleCategory {
+func (m *Manager) Categories() []model.RuleCategory {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := []model.RuleCategory{}
 	for _, c := range m.categories {
-		if !loadedOnly || c.Loaded {
-			out = append(out, c)
-		}
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
@@ -194,31 +191,40 @@ func (m *Manager) tree(ctx context.Context, repo, ref string, recursive bool) (t
 	return t, err
 }
 
-func (m *Manager) commit(ctx context.Context, repo, branch string) (string, error) {
+func (m *Manager) commit(ctx context.Context, repo, branch string) (string, *time.Time, error) {
 	address := "https://api.github.com/repos/" + repo + "/commits?per_page=1"
 	if branch != "" {
 		address += "&sha=" + url.QueryEscape(branch)
 	}
 	b, err := m.fetch(ctx, address, 1<<20)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var list []struct {
-		SHA string `json:"sha"`
+		SHA    string `json:"sha"`
+		Commit struct {
+			Committer struct {
+				Date *time.Time `json:"date"`
+			} `json:"committer"`
+		} `json:"commit"`
 	}
-	if err = json.Unmarshal(b, &list); err != nil || len(list) == 0 {
-		return "", errors.New("无法读取上游 Commit")
+	if err = json.Unmarshal(b, &list); err != nil || len(list) == 0 || strings.TrimSpace(list[0].SHA) == "" {
+		return "", nil, errors.New("无法读取上游 Commit")
 	}
-	return list[0].SHA, nil
+	return list[0].SHA, list[0].Commit.Committer.Date, nil
 }
 
-func (m *Manager) sourceCommit(ctx context.Context, source model.RuleSource) (string, error) {
+func (m *Manager) checkHead(ctx context.Context, source *model.RuleSource) error {
 	repo := strings.TrimPrefix(source.Repository, "https://github.com/")
 	branch := ""
 	if repo == metaRepo {
 		branch = "meta"
 	}
-	return m.commit(ctx, repo, branch)
+	var err error
+	source.RemoteVersion, source.RemoteUpdatedAt, err = m.commit(ctx, repo, branch)
+	now := time.Now().UTC()
+	source.CheckedAt = &now
+	return err
 }
 
 func Broad(name string) bool {
@@ -238,20 +244,30 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 	defer m.operation.Unlock()
 	m.mu.Lock()
 	source, ok := m.sources[id]
-	if ok {
-		source.Status = "syncing"
-		source.Error = ""
-		now := time.Now().UTC()
-		source.CheckedAt = &now
-		source.SyncAttemptAt = &now
-		m.sources[id] = source
-	}
-	m.mu.Unlock()
 	if !ok {
+		m.mu.Unlock()
 		return errors.New("未知规则源")
 	}
+	complete := source.Version != "" && source.CategoryCount > 0 && source.LoadedCount == source.CategoryCount && source.Status != "cache_invalid"
+	if complete && source.ArchivedOn != "" {
+		m.mu.Unlock()
+		return nil
+	}
+	active := source
+	active.Status = "syncing"
+	active.Error = ""
+	m.sources[id] = active
+	m.mu.Unlock()
+
 	var categories []model.RuleCategory
-	version, err := m.sourceCommit(ctx, source)
+	err := m.checkHead(ctx, &source)
+	version := source.RemoteVersion
+	if err == nil && complete && version == source.Version {
+		// A repeated manual request must not rewrite unchanged files or UpdatedAt.
+		source.Status = "ready"
+		source.Error = ""
+		return m.saveMetadata(source)
+	}
 	if err == nil {
 		switch id {
 		case "v2fly":
@@ -262,28 +278,26 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 			categories, err = m.syncBlackmatrix(ctx, version)
 		}
 	}
+	var license, licenseURL string
 	if err == nil {
-		source.LicenseText, source.LicenseURL, err = m.sourceLicense(ctx, source, version)
+		license, licenseURL, err = m.sourceLicense(ctx, source, version)
 	}
 	if err != nil {
-		m.mu.Lock()
-		source = m.sources[id]
 		source.Error = err.Error()
-		source.Status = "error"
-		if source.Version != "" {
-			source.Status = "cached"
+		if source.Status != "cache_invalid" {
+			source.Status = "error"
+			if source.Version != "" {
+				source.Status = "cached"
+			}
 		}
-		if version != "" {
-			source.RemoteVersion = version
+		if e := m.saveMetadata(source); e != nil {
+			return e
 		}
-		m.sources[id] = source
-		_ = m.store.SaveSource(source, nil, false)
-		m.mu.Unlock()
 		return err
 	}
+	source.LicenseText, source.LicenseURL = license, licenseURL
 	now := time.Now().UTC()
 	source.Version = version
-	source.RemoteVersion = version
 	source.UpdatedAt = &now
 	source.Status = "ready"
 	source.CategoryCount = len(categories)
@@ -295,7 +309,6 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 		}
 	}
 	m.mu.Lock()
-	source.AutoUpdate = m.sources[id].AutoUpdate
 	if err = m.store.SaveSource(source, categories, true); err != nil {
 		m.mu.Unlock()
 		return m.fail(source, err)
@@ -325,7 +338,7 @@ func (m *Manager) sourceLicense(ctx context.Context, source model.RuleSource, ve
 		// The generated meta branch contains datasets. The project license lives
 		// on its source branch and is pinned independently for later inspection.
 		var err error
-		version, err = m.commit(ctx, repo, "")
+		version, _, err = m.commit(ctx, repo, "")
 		if err != nil {
 			return "", "", err
 		}
@@ -599,19 +612,10 @@ func (m *Manager) Clear() error {
 	if !m.operation.TryLock() {
 		return errors.New("规则库正在操作，暂时不能清理")
 	}
-	defer func() {
-		m.operation.Unlock()
-		select {
-		case m.wake <- struct{}{}:
-		default:
-		}
-	}()
+	defer m.operation.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sources := defaults()
-	for i := range sources {
-		sources[i].AutoUpdate = m.sources[sources[i].ID].AutoUpdate
-	}
 	if err := m.store.ClearRules(sources); err != nil {
 		return err
 	}

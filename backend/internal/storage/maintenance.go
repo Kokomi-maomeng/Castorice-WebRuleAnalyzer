@@ -45,7 +45,7 @@ func (s *Store) recoverInterrupted() error {
 			if page.Status == "queued" || page.Status == "visiting" {
 				page.Status, page.Reason = "interrupted", task.Error
 			}
-			summary.AddPage(page.Status)
+			summary.AddPage(*page)
 		}
 		task.Summary = summary
 		if _, err := tx.ExecContext(ctx, `UPDATE scans SET status=?,payload=? WHERE id=?`, task.Status, data(task), task.ID); err != nil {

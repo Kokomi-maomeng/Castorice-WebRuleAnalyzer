@@ -256,9 +256,6 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			default:
 			}
 		} else {
-			if item.depth == 0 && response != nil && status >= 200 && status < 400 {
-				r.recordCanonicalHost(target, response.URL)
-			}
 			r.page(item.raw, item.depth, "visited", "")
 			r.log("INFO", "page_loaded", "页面已加载，继续监听异步请求")
 		}
@@ -363,21 +360,6 @@ func (r *runtimeTask) pageDiagnostic(raw string, d *model.Diagnostic) {
 	r.revision++
 }
 
-func (r *runtimeTask) recordCanonicalHost(start, final string) {
-	initial, initialErr := domain.NormalizeURL(start)
-	current, finalErr := domain.NormalizeURL(final)
-	if initialErr != nil || finalErr != nil || initial.Hostname() == current.Hostname() {
-		return
-	}
-	if _, allowed := crawler.CanonicalOrigin(initial, current); !allowed {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.task.CanonicalHost = current.Hostname()
-	r.revision++
-}
-
 func (r *runtimeTask) pageObservation(raw, end string, elapsed time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -447,11 +429,21 @@ func (r *runtimeTask) page(raw string, depth int, status, reason string) {
 		}
 		r.task.Pages[i].Status = status
 		r.task.Pages[i].Reason = reason
-	} else if len(r.task.Pages) < 1000 {
+	} else {
+		// A long list of skipped links must not crowd actual visits out of
+		// the page ledger. Automatic exploration visits at most MaxPages.
+		limit := 1000
+		if status != "visiting" && status != "visited" && status != "failed" {
+			limit -= r.task.Options.MaxPages
+		}
+		if len(r.task.Pages) >= limit {
+			return
+		}
 		r.pagesByKey[location.key] = len(r.task.Pages)
 		r.task.Pages = append(r.task.Pages, model.PageRecord{URL: location.display, Depth: depth, Status: status, Reason: reason})
-	} else {
-		return
+	}
+	if status == "visited" {
+		r.task.Pages[r.pagesByKey[location.key]].Visits++
 	}
 	if status == "visiting" {
 		r.task.CurrentPage = location.display

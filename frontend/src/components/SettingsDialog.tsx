@@ -63,7 +63,7 @@ export default function SettingsDialog(p: Props) {
       name: string;
       path: string;
     }[]
-  >([]);
+  >();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -161,24 +161,31 @@ export default function SettingsDialog(p: Props) {
         <TextField
           select
           fullWidth
-          label="已检测到的浏览器"
+          label="采集浏览器"
           value={
-            browsers.some((b) => b.path === draft.scan.browser_path)
+            browsers?.some((b) => b.path === draft.scan.browser_path)
               ? draft.scan.browser_path
-              : ""
+              : "auto"
           }
-          onChange={(e) => setScan("browser_path", e.target.value)}
+          onChange={(e) =>
+            setScan(
+              "browser_path",
+              e.target.value === "auto" ? "" : e.target.value,
+            )
+          }
           disabled={p.browserManaged}
           helperText={
             p.browserManaged
               ? "采集浏览器由服务管理员指定"
-              : browsers.length
-                ? "从运行采集服务的电脑选择"
+              : browsers?.length !== 0
+                ? undefined
                 : "未检测到浏览器，请安装 Chrome、Edge 或 Chromium"
           }
         >
-          <MenuItem value="">自动检测（Chrome / Edge / Chromium）</MenuItem>
-          {browsers.map((b) => (
+          <MenuItem value="auto">
+            {p.browserManaged ? "服务端指定" : "自动选择"}
+          </MenuItem>
+          {browsers?.map((b) => (
             <MenuItem key={b.path} value={b.path}>
               {b.name} · {b.path}
             </MenuItem>

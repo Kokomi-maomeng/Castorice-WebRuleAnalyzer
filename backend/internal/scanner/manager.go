@@ -17,9 +17,7 @@ import (
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/browser"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/domain"
-	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/matcher"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
-	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/rules"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
 )
@@ -30,7 +28,6 @@ var ErrRecordingInactive = errors.New("只能在自行交互期间暂停或继�
 type Manager struct {
 	mu          sync.Mutex
 	store       *storage.Store
-	rules       *rules.Manager
 	engine      Engine
 	active      *runtimeTask
 	maintenance bool
@@ -38,9 +35,9 @@ type Manager struct {
 	cancel      context.CancelFunc
 }
 
-func NewManager(store *storage.Store, rules *rules.Manager, engine Engine) *Manager {
+func NewManager(store *storage.Store, engine Engine) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{store: store, rules: rules, engine: engine, root: ctx, cancel: cancel}
+	return &Manager{store: store, engine: engine, root: ctx, cancel: cancel}
 }
 func (m *Manager) Close() {
 	m.cancel()
@@ -145,7 +142,7 @@ func (m *Manager) start(ctx context.Context, raw string, options model.ScanOptio
 		return model.ScanTask{}, err
 	}
 	target := security.RedactPageURL(u.String())
-	task := model.ScanTask{ID: hex.EncodeToString(idBytes), TargetURL: target, TargetRedacted: target != u.String(), Status: "starting", Options: options, StartedAt: time.Now().UTC(), Pages: []model.PageRecord{}, Matches: []model.RuleMatch{}}
+	task := model.ScanTask{ID: hex.EncodeToString(idBytes), TargetURL: target, TargetRedacted: target != u.String(), Status: "starting", Options: options, StartedAt: time.Now().UTC(), Pages: []model.PageRecord{}}
 	task.EventRetention = &settings.TaskEventLimit
 	if rootOnly {
 		task.TargetURL, task.TargetScheme, task.TargetPort = u.Hostname(), u.Scheme, u.Port()
@@ -194,7 +191,7 @@ func (m *Manager) resolveBrowser(selection string) (string, error) {
 func (m *Manager) execute(ctx context.Context, r *runtimeTask, target, host, browserPath string) {
 	defer close(r.done)
 	defer r.cancel()
-	r.log("INFO", "created", "扫描任务已创建；实际观察域名与外部补充规则分别保存")
+	r.log("INFO", "created", "扫描任务已创建")
 	checkpointDone := make(chan struct{})
 	stopCheckpoint := make(chan struct{})
 	go func() {
@@ -220,11 +217,7 @@ func (m *Manager) execute(ctx context.Context, r *runtimeTask, target, host, bro
 	scanErr := ctx.Err()
 	close(stopCheckpoint)
 	<-checkpointDone
-	r.log("INFO", "extract", "完成域名规范化与去重，开始匹配本地规则缓存")
-	// Downloads never extend a stopped task. Automatic matching only uses the
-	// existing cache; explicit source updates/load actions live in the rules UI.
-	categories := m.rules.Categories(true)
-	matches, recommended, note, total := matcher.Match(host, r.domainList(), categories, r.snapshot().CanonicalHost)
+	r.log("INFO", "extract", "完成域名规范化与去重")
 	now := time.Now().UTC()
 	r.mu.Lock()
 	status := "completed"
@@ -270,13 +263,6 @@ func (m *Manager) execute(ctx context.Context, r *runtimeTask, target, host, bro
 	}
 	r.task.EndReason = reason
 	r.task.EndedAt = &now
-	r.task.Matches = matches
-	r.task.RecommendedCategory = recommended
-	r.task.MatchNote = note
-	r.task.MatchedCategoryCount = total
-	r.task.MatchesTruncated = total > len(matches)
-	cacheAvailable := len(categories) > 0
-	r.task.RuleCacheAvailable = &cacheAvailable
 	if err != nil {
 		r.task.Error = security.RedactText(err.Error())
 		if r.task.Diagnostic == nil {
@@ -496,38 +482,6 @@ func (m *Manager) Active() *model.ScanTask {
 	}
 	task := r.snapshot()
 	return &task
-}
-func (m *Manager) Rematch(id string) (model.ScanTask, error) {
-	task, err := m.Task(id)
-	if err != nil {
-		return task, err
-	}
-	if task.Active() || m.activeTask(id) != nil {
-		return task, errors.New("请等待扫描完成后重新匹配")
-	}
-	domains, err := m.Domains(id)
-	if err != nil {
-		return task, err
-	}
-	host := task.TargetURL
-	if task.TargetScheme == "" {
-		u, err := url.Parse(task.TargetURL)
-		if err != nil {
-			return task, err
-		}
-		host = u.Hostname()
-	}
-	categories := m.rules.Categories(true)
-	matches, recommended, note, total := matcher.Match(host, domains, categories, task.CanonicalHost)
-	task.Matches = matches
-	task.RecommendedCategory = recommended
-	task.MatchNote = note
-	task.MatchedCategoryCount = total
-	task.MatchesTruncated = total > len(matches)
-	cacheAvailable := len(categories) > 0
-	task.RuleCacheAvailable = &cacheAvailable
-	err = m.store.UpdateMatch(task)
-	return task, err
 }
 func (m *Manager) ClearSessions() error {
 	m.mu.Lock()

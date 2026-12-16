@@ -1,15 +1,14 @@
 import ContextHelp from "./ContextHelp";
 import { scanTargetLabel } from "../utils/scanAddress";
-import { type ReactNode, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
-  Alert,
   Box,
   Button,
   Chip,
   Dialog,
   DialogContent,
   DialogTitle,
-  Divider,
+  Collapse,
   IconButton,
   LinearProgress,
   MenuItem,
@@ -39,11 +38,14 @@ import {
   PauseRounded,
   RadioButtonCheckedRounded,
   RouteRounded,
+  WebRounded,
+  ExpandMoreRounded,
   WarningAmberRounded,
   StopCircleRounded,
 } from "@mui/icons-material";
 import type {
   NetworkRequest,
+  PageRecord,
   RequestFilter,
   ScanOptions,
   ScanTask,
@@ -61,7 +63,6 @@ import {
 } from "../utils/format";
 import { copy } from "../services/api";
 interface Props {
-  matchContent?: ReactNode;
   task?: ScanTask;
   options: ScanOptions;
   browserManaged: boolean;
@@ -132,7 +133,6 @@ function scanNotices(t?: ScanTask): ScanNotice[] {
 }
 const levels: Record<string, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
 const requestFailedLabel = "请求失败";
-const depthColumnWidth = 104;
 const observationNames: Record<string, string> = {
   quiet: "达到静默阈值",
   window: "达到本页观察上限",
@@ -150,7 +150,10 @@ function describeScan(options: ScanOptions, browser: string, managed: boolean) {
 }
 
 export default function AnalysisPanel(p: Props) {
-  const [detail, setDetail] = useState<NetworkRequest>();
+  const [openedRequest, setDetail] = useState<NetworkRequest>();
+  const detail =
+    openedRequest &&
+    (p.requests.find((r) => r.id === openedRequest.id) ?? openedRequest);
   const [detailOpen, setDetailOpen] = useState(false);
   function openDetail(request: NetworkRequest) {
     setDetail(request);
@@ -158,7 +161,6 @@ export default function AnalysisPanel(p: Props) {
   }
   const [logFilter, setLogFilter] = useState("");
   const [cleared, setCleared] = useState(0);
-  const [pageLimit, setPageLimit] = useState(20);
   const t = p.task;
   const running = active(t);
   const recordingPaused = t?.status === "running" && t.recording_paused;
@@ -205,8 +207,19 @@ export default function AnalysisPanel(p: Props) {
       "stopping",
     ].includes(l.kind),
   );
-  const visited =
-    t?.pages.filter((page) => page.status === "visited").length || 0;
+  const steps = useRef<HTMLDivElement>(null);
+  const followSteps = useRef(true);
+  const lastStep = stageEvents.at(-1)?.id;
+  const wasRunning = useRef(running);
+  useLayoutEffect(() => {
+    const list = steps.current;
+    if (list && followSteps.current && (running || wasRunning.current)) {
+      list.scrollTop = list.scrollHeight;
+    }
+    wasRunning.current = running;
+  }, [lastStep, p.tab, running]);
+  const pages = t?.pages ?? [];
+  const visited = pages.filter(hasVisits);
   return (
     <Paper
       component="section"
@@ -319,16 +332,18 @@ export default function AnalysisPanel(p: Props) {
             label={`网络请求${t ? ` (${t.request_count})` : ""}`}
           />
           <Tab
+            id="analysis-tab-pages"
+            aria-controls="analysis-pages"
+            icon={<WebRounded sx={{ fontSize: 18 }} />}
+            iconPosition="start"
+            label={t ? "已访问页面 (" + visited.length + ")" : "已访问页面"}
+          />
+          <Tab
             id="analysis-tab-logs"
             aria-controls="analysis-logs"
             icon={<ArticleRounded sx={{ fontSize: 18 }} />}
             iconPosition="start"
             label="运行日志"
-          />
-          <Tab
-            id="analysis-tab-matches"
-            aria-controls="analysis-matches"
-            label={`规则命中${t ? ` (${t.matches.filter((m) => m.relation === "target").length})` : ""}`}
           />
         </Tabs>
         {scanInfo && (
@@ -348,7 +363,8 @@ export default function AnalysisPanel(p: Props) {
       </Box>
       {p.tab === 0 && (
         <Box
-          className="analysis-body motion-panel"
+          className="analysis-body motion-panel scroll-region"
+          tabIndex={0}
           sx={{ p: 2 }}
           role="tabpanel"
           id="analysis-flow"
@@ -390,7 +406,7 @@ export default function AnalysisPanel(p: Props) {
                         ["未完成", t.summary.unfinished],
                       ]
                     : []),
-                  ["已访问页面", visited],
+                  ["已访问页面", visited.length],
                 ].map(([label, value]) => (
                   <Box
                     key={label}
@@ -419,7 +435,9 @@ export default function AnalysisPanel(p: Props) {
               </Box>
               {running && <LinearProgress sx={{ borderRadius: 2, mb: 2 }} />}
               <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-                <b>当前页面</b>　
+                <Box component="strong" sx={{ mr: 1 }}>
+                  当前页面
+                </Box>
                 {t.current_page || scanTargetLabel(t.target_url)}
               </Typography>
               {t.page_title || t.main_status ? (
@@ -431,21 +449,23 @@ export default function AnalysisPanel(p: Props) {
                   {t.main_status ? ` · HTTP ${t.main_status}` : ""}
                 </Typography>
               ) : null}
-              {t.canonical_host && (
-                <Typography variant="caption" color="text.secondary">
-                  规则匹配同时核对规范主文档主机 {t.canonical_host}
-                </Typography>
-              )}
               <Stack
                 role="region"
                 aria-label="最近采集事件"
+                ref={steps}
+                onScroll={(event) => {
+                  const list = event.currentTarget;
+                  followSteps.current =
+                    list.scrollHeight - list.scrollTop - list.clientHeight < 16;
+                }}
+                className="scroll-region scan-steps"
                 tabIndex={0}
-                className="scroll-region"
-                sx={{ mt: 1, maxHeight: 180, overflow: "auto", gap: 1.2 }}
+                sx={{ mt: 1.5, gap: 1.2 }}
               >
-                {stageEvents.slice(-15).map((e, index, arr) => (
+                {stageEvents.map((e, index, arr) => (
                   <Stack
                     key={e.id}
+                    className="motion-row"
                     direction="row"
                     sx={{ gap: 1.2, alignItems: "flex-start" }}
                   >
@@ -476,114 +496,6 @@ export default function AnalysisPanel(p: Props) {
                   </Stack>
                 ))}
               </Stack>
-              {t.pages.length > 0 && (
-                <>
-                  <Divider sx={{ my: 1 }} />
-                  <Stack
-                    direction="row"
-                    sx={{
-                      mb: 0.5,
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <Typography variant="subtitle2">
-                      页面覆盖记录 · {t.pages.length} 条
-                    </Typography>
-                    <Stack
-                      direction="row"
-                      sx={{
-                        width: depthColumnWidth,
-                        flexShrink: 0,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 0.25,
-                      }}
-                    >
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        noWrap
-                      >
-                        探索深度
-                      </Typography>
-                      <ContextHelp
-                        className="analysis-inline-help"
-                        label="查看探索深度说明"
-                        alignEnd
-                      >
-                        深度模式从起始页深度 0 开始，每跟随一层链接加
-                        1。快速模式的起始页和自行交互的手动访问均记为 0
-                      </ContextHelp>
-                    </Stack>
-                  </Stack>
-                  <TableContainer sx={{ maxHeight: 220 }}>
-                    <Table size="small" aria-label="页面覆盖记录">
-                      <TableBody>
-                        {t.pages.slice(0, pageLimit).map((page, i) => (
-                          <TableRow key={i}>
-                            <TableCell
-                              sx={{ maxWidth: 360, overflowWrap: "anywhere" }}
-                            >
-                              <Typography variant="caption">
-                                {page.url}
-                              </Typography>
-                              {page.reason && (
-                                <Typography
-                                  variant="caption"
-                                  color="text.secondary"
-                                  sx={{ display: "block" }}
-                                >
-                                  {page.reason}
-                                </Typography>
-                              )}
-                              {page.observation_end && (
-                                <Typography
-                                  variant="caption"
-                                  color="text.secondary"
-                                  sx={{ display: "block" }}
-                                >
-                                  观察{" "}
-                                  {((page.observation_ms ?? 0) / 1000).toFixed(
-                                    1,
-                                  )}{" "}
-                                  秒 · {observationNames[page.observation_end]}
-                                </Typography>
-                              )}
-                            </TableCell>
-                            <TableCell sx={{ whiteSpace: "nowrap" }}>
-                              <Chip
-                                variant="outlined"
-                                label={pageNames[page.status] || page.status}
-                                color={
-                                  page.status === "visited"
-                                    ? "success"
-                                    : "default"
-                                }
-                              />
-                            </TableCell>
-                            <TableCell
-                              align="center"
-                              sx={{ width: depthColumnWidth, px: 0 }}
-                              aria-label={`探索深度 ${page.depth}`}
-                            >
-                              {page.depth}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                  {t.pages.length > pageLimit && (
-                    <Button
-                      size="small"
-                      onClick={() => setPageLimit((v) => v + 50)}
-                    >
-                      显示更多页面
-                    </Button>
-                  )}
-                </>
-              )}
             </>
           )}
         </Box>
@@ -595,7 +507,7 @@ export default function AnalysisPanel(p: Props) {
           id="analysis-requests"
           aria-labelledby="analysis-tab-requests"
         >
-          <Stack direction="row" sx={{ p: 1.5, gap: 1, flexWrap: "wrap" }}>
+          <Box className="request-filters">
             <TextField
               label={p.filter.exactHost ? "精确主机" : "域名过滤"}
               value={p.filter.host}
@@ -607,14 +519,12 @@ export default function AnalysisPanel(p: Props) {
                   page: 0,
                 })
               }
-              sx={{ flex: "2 1 140px", minWidth: 0 }}
             />
             <TextField
               select
               label="方法"
               value={p.filter.method}
               onChange={(e) => filter("method", e.target.value)}
-              sx={{ flex: "1 1 95px", minWidth: 0 }}
             >
               {[
                 "",
@@ -634,9 +544,9 @@ export default function AnalysisPanel(p: Props) {
             <TextField
               select
               label="类型"
+              title={p.filter.type || undefined}
               value={p.filter.type}
               onChange={(e) => filter("type", e.target.value)}
-              sx={{ flex: "1 1 115px", minWidth: 0 }}
             >
               {[
                 "",
@@ -661,7 +571,6 @@ export default function AnalysisPanel(p: Props) {
               label="状态"
               value={p.filter.status}
               onChange={(e) => filter("status", e.target.value)}
-              sx={{ flex: "1 1 100px", minWidth: 0 }}
             >
               {[
                 ["", "全部"],
@@ -676,7 +585,7 @@ export default function AnalysisPanel(p: Props) {
                 </MenuItem>
               ))}
             </TextField>
-          </Stack>
+          </Box>
           <TableContainer
             className="scroll-region"
             role="region"
@@ -792,6 +701,20 @@ export default function AnalysisPanel(p: Props) {
       )}
       {p.tab === 2 && (
         <Box
+          className="analysis-body motion-panel scroll-region"
+          role="tabpanel"
+          tabIndex={0}
+          id="analysis-pages"
+          aria-labelledby="analysis-tab-pages"
+        >
+          <VisitedPages
+            visited={visited}
+            other={pages.filter((page) => !hasVisits(page))}
+          />
+        </Box>
+      )}
+      {p.tab === 3 && (
+        <Box
           className="analysis-body logs-body motion-panel"
           sx={{ p: 2 }}
           role="tabpanel"
@@ -899,16 +822,6 @@ export default function AnalysisPanel(p: Props) {
           </Box>
         </Box>
       )}
-      {p.tab === 3 && (
-        <Box
-          className="analysis-body motion-panel"
-          role="tabpanel"
-          id="analysis-matches"
-          aria-labelledby="analysis-tab-matches"
-        >
-          {p.matchContent}
-        </Box>
-      )}
       <Dialog
         aria-labelledby="request-detail-title"
         open={detailOpen}
@@ -930,16 +843,13 @@ export default function AnalysisPanel(p: Props) {
           </IconButton>
         </DialogTitle>
         <DialogContent dividers>
-          <Alert severity="info" sx={{ mb: 2 }}>
-            查询参数值已脱敏。不记录请求头、Cookie、认证信息或正文
-          </Alert>
           {detail && (
             <Table size="small">
               <TableBody>
                 {Object.entries({
                   "请求 ID": detail.id,
                   时间: detail.time,
-                  "URL（脱敏）": detail.url,
+                  URL: detail.url,
                   方法: detail.method,
                   "域名 / 主机": detail.hostname,
                   协议: detail.protocol || detail.scheme,
@@ -953,7 +863,6 @@ export default function AnalysisPanel(p: Props) {
                   来源页面: detail.source_page || "未提供",
                   Initiator: detail.initiator || "未提供",
                   失败原因: detail.failure || "—",
-                  "任务 ID": detail.task_id,
                 }).map(([label, value]) => (
                   <TableRow key={label}>
                     <TableCell sx={{ width: "28%", maxWidth: 160 }}>
@@ -970,5 +879,136 @@ export default function AnalysisPanel(p: Props) {
         </DialogContent>
       </Dialog>
     </Paper>
+  );
+}
+
+function hasVisits(page: PageRecord) {
+  return page.status === "visited" || !!page.visits;
+}
+
+function VisitedPages({
+  visited,
+  other,
+}: {
+  visited: PageRecord[];
+  other: PageRecord[];
+}) {
+  const [showOther, setShowOther] = useState(false);
+  return (
+    <>
+      {visited.length ? (
+        <PageTable pages={visited} visited />
+      ) : (
+        <Typography color="text.secondary" align="center" sx={{ p: 4 }}>
+          暂无已访问页面
+        </Typography>
+      )}
+      {other.length > 0 && (
+        <>
+          <Button
+            size="small"
+            sx={{ m: 1 }}
+            aria-expanded={showOther}
+            aria-controls="other-pages"
+            onClick={() => setShowOther(!showOther)}
+            endIcon={<ExpandMoreRounded className="disclosure-arrow" />}
+          >
+            其他页面记录（{other.length}）
+          </Button>
+          <Collapse in={showOther} id="other-pages" unmountOnExit>
+            <PageTable pages={other} />
+          </Collapse>
+        </>
+      )}
+    </>
+  );
+}
+
+function PageTable({
+  pages,
+  visited = false,
+}: {
+  pages: PageRecord[];
+  visited?: boolean;
+}) {
+  const [limit, setLimit] = useState(50);
+  return (
+    <>
+      <Table
+        stickyHeader
+        size="small"
+        aria-label={visited ? "已访问页面" : "其他页面记录"}
+        sx={{
+          tableLayout: "fixed",
+          "& .MuiTableCell-root": { px: 1.25, py: 1 },
+        }}
+      >
+        <TableHead>
+          <TableRow>
+            <TableCell>页面地址</TableCell>
+            <TableCell align="center" sx={{ width: 88 }}>
+              最近状态
+            </TableCell>
+            {visited && (
+              <TableCell align="center" sx={{ width: 84 }}>
+                访问次数
+              </TableCell>
+            )}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {pages.slice(0, limit).map((page, index) => (
+            <TableRow key={index} className="motion-row" hover>
+              <TableCell sx={{ overflowWrap: "anywhere" }}>
+                <Typography variant="body2">{page.url}</Typography>
+                {page.reason && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: "block" }}
+                  >
+                    {page.reason}
+                  </Typography>
+                )}
+                {page.observation_end && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: "block" }}
+                  >
+                    观察 {((page.observation_ms ?? 0) / 1000).toFixed(1)} 秒 ·{" "}
+                    {observationNames[page.observation_end] ||
+                      page.observation_end}
+                  </Typography>
+                )}
+              </TableCell>
+              <TableCell align="center">
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={pageNames[page.status] || page.status}
+                  color={page.status === "visited" ? "success" : "default"}
+                />
+              </TableCell>
+              {visited && (
+                <TableCell
+                  align="center"
+                  sx={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  {page.visits || (
+                    <span title="旧版历史未记录重复访问次数">≥1</span>
+                  )}
+                </TableCell>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {pages.length > limit && (
+        <Button size="small" fullWidth onClick={() => setLimit((v) => v + 50)}>
+          显示更多页面
+        </Button>
+      )}
+    </>
   );
 }

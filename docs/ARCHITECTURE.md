@@ -15,14 +15,12 @@ flowchart LR
   Recorder --> SSE[SSE 更新通知]
   SSE --> UI
   Source[GitHub Adapter / 固定 Commit] --> Rules[来源独立的分类缓存]
-  Rules --> Match[目标与依赖规则匹配]
-  Recorder --> Match
   Rules --> Merge[类型化合并与覆盖分析]
   Recorder --> Merge
   Merge --> Export[Clash / classical / sing-box]
 ```
 
-`model` 定义 ScanTask、NetworkRequest、DomainRecord、RuleEntry、RuleOrigin、RuleMatch、ExportJob。采集器不拼接客户端规则。只有 `exporter` 根据统一类型生成 YAML/JSON；前端不解析上游规则或计算合并。
+`model` 定义 ScanTask、NetworkRequest、DomainRecord、RuleEntry、RuleOrigin、ExportJob。采集器不拼接客户端规则。只有 `exporter` 根据统一类型生成 YAML/JSON；前端不解析上游规则或计算合并。
 
 ## 采集与生命周期
 
@@ -33,7 +31,7 @@ flowchart LR
 - 取得响应按浏览器是否报告 HTTP 状态码统计。请求失败按最终状态统计。同一个请求收到响应后加载失败，可同时计入这两项。
 - 事件回调只更新受互斥保护的内存记录。750ms 将脏请求、脏域名、新日志及小任务快照在一个 SQLite 事务批量写入；结束强制最终写入。
 - 超时、停止和浏览器退出都会写入终态、关闭代理、清除临时 Profile，再释放任务槽。自行交互的受控窗口被主动关闭会记录为已停止。Windows 用 Job Object 管理本次进程，Linux 使用独立进程组，并把 XDG 配置和缓存放入临时 Profile。强制退出后，下次启动在事务内将活动任务标为中断，同步收尾未结束的请求和页面并重算统计。
-- 页面身份在任务内用规范导航地址的摘要索引，并按脱敏后的地址显示。不同分页查询可保留独立的页面覆盖记录。快速、深度模式会记录页面实际观察时长和结束原因。
+- 页面身份在任务内用规范导航地址的摘要索引，并按脱敏后的地址显示。不同分页查询可保留独立的访问记录。`visits` 仅累计成功的导航。自行交互模式下再次访问已记录的页面会更新最近状态并保留累计次数。快速、深度模式会记录页面实际观察时长和结束原因。
 - 主文档 HTTP 4xx/5xx 与导航异常标记失败，子资源失败保留记录并允许继续。大量请求不会每条写数据库或渲染全表。
 
 ## 地址和 API 保护
@@ -48,25 +46,21 @@ HTTP/3 网络诊断独立于浏览器采集。诊断可读取 HTTPS 初始响应
 
 桌面和默认服务绑定回环。配置 `--public-url` 会对页面、API 与 SSE 启用单用户 HTTP Basic 认证，同时校验 Host 与 Origin。远程来源使用 HTTPS，写操作需要同源获取的服务令牌。服务自动生成独立密码或接受管理员配置的密码文件。开发来源通过 `--dev-origin` 显式配置。
 
-展示和持久化使用脱敏网址。查询值替换为 REDACTED，去掉凭据，路径长令牌和典型敏感字段脱敏，处理 hash 路由中的查询值。允许保存的地址仅限有效的 HTTP、HTTPS、WS 和 WSS，超长与载荷型地址改用占位文案。错误和日志也经过同一 URL 脱敏逻辑。数据模型无请求头、正文和 Cookie 字段。
+请求记录保留浏览器上报的 HTTP、HTTPS、WS 和 WSS 原始 URL，包含查询参数和浏览器提供的片段。请求列表 API、请求详情、SQLite 和备份可能包含敏感令牌。请求头、正文和 Cookie 不进入记录。来源页面、页面摘要、诊断和运行日志仍使用脱敏地址。历史数据保持原样。
 
-## 分类与评分
+## 分类与合并
 
 上游按来源、分类、固定 Commit 保存。blackmatrix7 和 MetaCubeX 通过 Git trees 下钻到 Clash 和 `geo-lite/geosite` 子树，拒绝 GitHub 截断结果。v2fly 的 tar 只读取常规 `data/文件名`。上游目录变化或下载错误时保留已有缓存。
 
 `include` 递归查找，检测栈循环、深度与条数；包含 `@attr` 与 `@-attr` 时先过滤，再最终去重，避免重复域名的属性并集改变 include 语义。`&分类` affiliation 在解析所有文件时补到目标分类。regexp 等不支持项保留警告。
 
-匹配先建立观察精确域名与各层标签后缀索引，再关联分类，避免“分类 × 域名 × 全部规则”的乘法遍历。关键词单独做子串匹配。每个分类/域名保留最强的具体规则，并记录是否为目标主机。共享第三方命中只用于依赖核对，不生成应用身份。
-
-匹配每个观察主机时，精确规则和范围更窄的标签边界后缀优先。关键词只提供命中证据。结果区分 target、dependency、keyword，并保留具体 hostname/type/value 证据。目标实际命中且名称或已核对别名一致才可推荐专属分类；多个不同应用同时符合则撤销推荐。通用分类按名称语义识别，单个应用不会仅因规则多而被标为通用。GUI 不展示内部排序分数。
-
-关键词、上游覆盖范围和共享认证域名均不能证明某个域名是应用必需项。GUI 允许用户在观察/合并范围及逐条预览中决定导出内容。
+扫描结束时只整理采集结果。合并导出使用用户明确选中的分类，按类型与规则值去重，按域名标签边界核对后缀覆盖关系。原始条目与来源可在预览中查看，导出前复核规则版本。通用分类提示与关键词风险说明保留。
 
 ## 数据库
 
 SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件、规则来源、分类与设置独立表。请求 `(task_id,id)` 主键，索引 `(task_id,host,time)` 与 `(task_id,time)`；事件 ID 按任务递增；历史按开始时间倒序。结构化 payload 是统一 Go model 的 JSON，查询条件使用专用索引列及参数绑定。
 
-服务在绑定端口和打开数据库前持有规范化数据目录的跨进程锁。崩溃恢复由成功取得锁和监听权的实例执行。Linux 数据目录需要 `0700`，SQLite 主文件与伴随文件使用 `0600`。重匹配仅更新仍存在的已结束记录，删除后的任务不会重新写入。
+服务在绑定端口和打开数据库前持有规范化数据目录的跨进程锁。崩溃恢复由成功取得锁和监听权的实例执行。Linux 数据目录需要 `0700`，SQLite 主文件与伴随文件使用 `0600`。
 
 运行时只保留一个活动任务，请求上限 20,000，默认每页 50。日志内存窗口为 2,000，新任务的持久化日志默认保留最近 2,000 条，可调整或设为 0 保留全部。SSE 每 500ms 检查是否需要推送快照，每 10s 发送心跳，终态提交后发送并结束连接。前端在状态事件停滞时主动取快照，终态再补取结果。切换任务会取消旧读取。
 
@@ -88,7 +82,7 @@ SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件�
 | GET /api/scans/history | 按 `q` 搜索历史，使用 `limit` 和 `offset` 分页 |
 | GET /api/scans/active | 当前活动任务，空闲时返回 `null` |
 | DELETE /api/scans | 传入 `ids` 删除指定历史，或用 `all_finished` 清空已结束历史 |
-| GET /api/scans/{id} | 任务、参数、统计、页面、匹配 |
+| GET /api/scans/{id} | 任务、参数、统计、页面与访问次数 |
 | POST /api/scans/{id}/stop | Context 取消并释放资源 |
 | POST /api/scans/{id}/recording | 更改自行交互的记录状态 |
 | GET /api/scans/{id}/domains | 观察域名和关联请求 ID |
@@ -97,9 +91,9 @@ SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件�
 | GET /api/scans/{id}/logs | `after` 增量结构化日志 |
 | GET /api/rules/sources | 状态、许可证、Commit、更新时间 |
 | GET /api/rules/categories | 真实分类索引，`q` 搜索 |
-| POST /api/rules/sync | `{source}` 手动更新 |
+| POST /api/rules/check | `{source}` 手动检查提交号和时间，不下载规则文件 |
+| POST /api/rules/sync | `{source}` 下载或手动更新 |
 | POST /api/rules/load | `{id}` 加载按需分类 |
-| POST /api/rules/match | `{task_id}` 用本地缓存重新匹配 |
 | DELETE /api/rules/cache | 清理可重新下载的规则缓存 |
 | DELETE /api/browser/sessions | 空闲时清理本程序残留会话 |
 | POST /api/export | ExportJob，返回内容、逐条来源、统计、来源说明 |
@@ -108,7 +102,7 @@ SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件�
 | GET /api/storage | SQLite 占用及可回收空间 |
 | POST /api/storage/compact | 在空闲时压缩 SQLite |
 
-界面通过活动任务接口定位正在运行的扫描，因此查看历史时仍可停止该任务。
+界面通过活动任务接口定位正在运行的扫描，因此查看历史时仍可停止该任务。可见的历史窗口在当前页有活动任务时每 1.2 秒更新，否则每 5 秒更新。窗口重新获得焦点时立即检查。搜索、翻页和关闭取消旧请求，删除确认期间暂停刷新。
 
 ### 在独立回环服务中读写 API
 
@@ -128,9 +122,9 @@ curl -fsS "$base/api/scans/active"
 
 Linux 服务及桌面以普通用户运行 Chromium 沙箱。Compose 仅发布宿主回环端口，采用定向 seccomp 策略、no-new-privileges 和独占数据卷。无图形会话时使用无头采集。外部接入采用单用户认证和受控的 HTTPS 反代。
 
-blackmatrix7 有界并发下载分类原文并复用未变更的 blob。v2fly 保存 data 原文及递归解析结果。MetaCubeX 保存精简域名原文，精确域名和 `+.` 后缀用于匹配，其余通配保留在原文及转换提示中。单文件上限 2 MiB，blackmatrix7 原文总计 96 MiB，MetaCubeX 原文总计 16 MiB。整源下载和许可证校验成功后，在 SQLite 事务中切换。按来源持久化自动更新开关，服务生命周期内首次立即执行，随后每日检查，失败至多每小时重试。关闭服务时取消更新并等候退出。
+blackmatrix7 有界并发下载分类原文并复用未变更的 blob。v2fly 保存 data 原文及递归解析结果。MetaCubeX 保存精简域名原文，精确域名和 `+.` 后缀用于合并导出，其余通配保留在原文及转换提示中。单文件上限 2 MiB，blackmatrix7 原文总计 96 MiB，MetaCubeX 原文总计 16 MiB。整源下载和许可证校验成功后，在 SQLite 事务中切换。下载和检查只由手动操作触发。旧数据中的自动更新开关不再生效。完整缓存与远端提交相同时跳过内容和许可证下载，保持本地更新时间。已归档来源跳过检查，已有完整缓存时跳过同步。
 
-分类列表接口省略规则数组、原文与逐条转换提示。`q` 搜索分类名与缓存原文，名称命中优先。`GET /api/rules/content?id=...` 读取单类原文和提示，编辑草稿属于前端临时状态。`PUT /api/rules/auto-update` 保存来源开关，`POST /api/rules/check` 检查远端 Commit。应用健康响应报告图形会话能力，`--doctor` 在独立临时目录中实际启动空白采集浏览器并报告沙箱结果。
+分类列表接口省略规则数组、原文与逐条转换提示。`q` 搜索分类名与缓存原文，名称命中优先。`GET /api/rules/content?id=...` 读取单类原文和提示，编辑草稿属于前端临时状态。`POST /api/rules/check` 读取提交版本和提交时间，仅保存检查结果。`POST /api/rules/sync` 手动下载或切换到新版本。应用健康响应报告图形会话能力，`--doctor` 在独立临时目录中实际启动空白采集浏览器并报告沙箱结果。
 
 ## 预览与工作区
 
@@ -143,6 +137,8 @@ blackmatrix7 有界并发下载分类原文并复用未变更的 blob。v2fly �
 ## 统一窗口栏
 
 Windows WebView2、Linux GTK 3/WebKitGTK 和网页共用 `frontend/src/components/AppTitleBar.tsx`。桌面外壳只在内嵌回环页面的顶层注入 `castoriceWindow`。前端通过它请求移动、最小化、最大化/还原和关闭。外壳用 `castorice-window-state` 事件回传最大化状态；边缘缩放由系统窗口层处理。网页共用品牌与工具入口，窗口按键按桥接对象的可用性渲染。
+
+桌面外壳在关闭时将普通窗口边界和最大化状态写入 `data/window.json`。Windows 按显示设备和工作区偏移量恢复，缺屏时回到主屏，限制窗口不越出工作区。GTK 使用显示器逻辑坐标，Wayland 的实际位置由合成器决定。
 
 新桌面平台可沿用此桥接约定和同一前端。验收时覆盖拖动、双击、系统最大化/还原、边缘缩放、焦点、窗口关闭时的服务和扫描清理。Linux `--desktop` 用单实例锁和回环随机端口运行服务，GTK 窗口退出后关闭服务。Linux 服务模式和 Docker 沿用独立入口。
 
@@ -164,7 +160,7 @@ Windows WebView2、Linux GTK 3/WebKitGTK 和网页共用 `frontend/src/component
 
 `VERSION` 经 `scripts/sync-version.mjs` 同步前端、Go、package/lock 根版本与 Win32 资源；CI 用 `--check` 阻止漂移。
 合并导出接受可选的 `category_versions` 映射（`version:content_hash`），不匹配返回 409 `rules_changed`。GUI 在预览、复制、下载三个阶段传入此快照；历史和旧 API 客户端保持兼容。
-规则原文编辑保留脏草稿，仅依赖所选来源版本刷新。清缓存事务保留 AutoUpdate，自动更新仍按用户开关工作。
+规则原文编辑保留脏草稿，仅依赖所选来源版本刷新。清缓存事务同时移除来源版本、检查结果和缓存数据。
 DLC 解析限制每分类 100,000 规则、10,000 提示、1,000,000 工作单元、24 层 include；每次解析有上下文取消与子树记忆化，并校验缓存子树深度。
 规范探索仅允许相同主机或 www 变体、同端口或标准 HTTP→HTTPS，先通过目标安全校验；其他跨站跳转以 origin_changed 明确结束探索。
 

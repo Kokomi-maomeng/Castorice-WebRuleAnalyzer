@@ -8,7 +8,8 @@
     system-ui, sans-serif;
   --font-code:
     "Cascadia Code", Consolas, "SFMono-Regular", "Liberation Mono",
-    "Noto Sans Mono CJK SC", monospace;
+    "Noto Sans Mono CJK SC", "Microsoft YaHei UI", "PingFang SC",
+    "Noto Sans CJK SC", monospace;
   --font-size-code: 0.8125rem;
   --motion-quick: 160ms;
   --motion-standard: 180ms;
@@ -132,9 +133,10 @@ pre {
   pointer-events: none;
   transition: transform var(--motion-standard) var(--motion-ease);
 }
+/* Let wrapped labels determine the height immediately after resizing. */
 .segmented-option {
   position: relative;
-  display: grid;
+  display: flex;
   min-width: 0;
   cursor: pointer;
   text-align: center;
@@ -149,8 +151,12 @@ pre {
   cursor: inherit;
 }
 .segmented-option > span {
-  display: grid;
-  place-items: center;
+  pointer-events: none;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
   min-height: 32px;
   padding: 3px 6px;
   border-radius: 8px;
@@ -158,6 +164,20 @@ pre {
   font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
+  transition:
+    background-color var(--motion-quick) var(--motion-ease),
+    color var(--motion-quick) var(--motion-ease),
+    transform var(--motion-quick) var(--motion-ease);
+}
+.segmented-option > span.segment-disclosure {
+  padding-inline-end: 3px;
+}
+.disclosure-arrow.MuiSvgIcon-root {
+  transition: transform var(--motion-standard) var(--motion-ease);
+}
+.disclosure-arrow[data-expanded="true"],
+[aria-expanded="true"] .disclosure-arrow {
+  transform: rotate(180deg);
 }
 .segmented-option > input:checked + span {
   color: var(--segment-color);
@@ -267,8 +287,19 @@ body {
   padding: 4px;
   font-variant-numeric: tabular-nums;
 }
+.titlebar-tools .titlebar-library {
+  min-width: 0;
+  min-height: 34px;
+  padding: 3px 10px;
+  white-space: nowrap;
+  margin-inline: 3px;
+}
+.titlebar-tools .titlebar-library .MuiButton-startIcon {
+  margin-inline: 0 6px;
+}
 .titlebar-tools {
   display: flex;
+  align-items: center;
   flex: 0 0 auto;
   gap: 2px;
 }
@@ -326,11 +357,6 @@ body {
 .scan-address {
   min-width: 0;
   position: relative;
-}
-.scan-start-address {
-  display: block;
-  margin-block-start: 4px;
-  overflow-wrap: anywhere;
 }
 .scan-address .scan-address-notice {
   position: absolute;
@@ -407,10 +433,20 @@ body {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
+#analysis-flow,
 .requests-body,
 .logs-body {
   display: flex;
   flex-direction: column;
+}
+#analysis-flow > :not(.scan-steps),
+.scan-steps > * {
+  flex-shrink: 0;
+}
+#analysis-flow .scan-steps {
+  flex: 1 0 130px;
+  overflow: auto;
+  padding: 2px;
 }
 .analysis-heading,
 .analysis-tab-row {
@@ -498,6 +534,29 @@ body {
 }
 .analysis-panel .MuiTablePagination-root {
   flex-shrink: 0;
+}
+.request-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, clamp(84px, 16%, 106px));
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 12px;
+}
+.request-filters .MuiSelect-select.MuiOutlinedInput-input {
+  padding-inline: 10px 26px;
+}
+.request-filters .MuiSelect-icon {
+  right: 3px;
+}
+@container analysis (max-width: 480px) {
+  .request-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 10px 6px;
+    gap: 8px 5px;
+  }
+  .request-filters > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 .requests-pager .MuiTablePagination-toolbar {
   padding-inline: 8px 2px;
@@ -629,7 +688,7 @@ body {
 .export-primary-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px 12px;
 }
 .export-primary-controls > .export-policy {
@@ -640,33 +699,32 @@ body {
 .export-primary-controls > .export-scope {
   flex: 0 1 294px;
 }
+.export-scope .segmented-option > span {
+  padding-inline: 2px;
+}
 .export-primary-controls > .export-format {
+  min-width: 0;
   flex: 1 1 465px;
   max-width: 610px;
 }
+@container application (min-width: 895px) {
+  .export-primary-controls {
+    display: grid;
+    grid-template-columns: minmax(278px, 0.5fr) minmax(0, 1fr) minmax(
+        144px,
+        0.37fr
+      );
+  }
+}
+@container application (max-width: 540px) {
+  .export-primary-controls > .export-policy,
+  .export-primary-controls > .export-scope {
+    max-width: none;
+    flex-basis: 100%;
+  }
+}
 .export-library {
   margin-top: 8px;
-}
-.export-library-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  column-gap: 8px;
-}
-.export-library-field[data-downloading] .MuiOutlinedInput-notchedOutline {
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
-}
-.export-library-field .export-library-progress {
-  border-radius: 0 0 10px 10px;
-}
-.export-library-actions {
-  align-items: center;
-  gap: 2px;
-}
-.export-library-actions .MuiButton-root {
-  min-height: 40px;
-  white-space: nowrap;
 }
 .export-dialog .MuiAutocomplete-inputRoot {
   height: 40px;
@@ -693,18 +751,6 @@ body {
 }
 .export-category-tags .MuiChip-root {
   margin: 0;
-}
-.export-dialog .export-toggles {
-  align-items: center;
-  gap: 4px 20px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-.export-toggles .MuiFormControlLabel-root {
-  margin: 0;
-}
-.export-toggles .MuiCheckbox-root {
-  padding: 6px;
 }
 .export-dialog .export-hint {
   padding: 4px;
@@ -788,6 +834,7 @@ body {
 .category-button {
   transition:
     transform var(--motion-quick) var(--motion-ease),
+    color var(--motion-quick) ease-in-out,
     background-color var(--motion-quick) var(--motion-ease),
     box-shadow var(--motion-standard) var(--motion-ease) !important;
 }
@@ -796,17 +843,6 @@ body {
 .category-button:active {
   transform: scale(0.97);
 }
-.preview-row {
-  transition:
-    background-color var(--motion-standard) var(--motion-ease),
-    opacity var(--motion-standard) var(--motion-ease);
-}
-.preview-row[data-selected="false"] {
-  background-color: #aca4b416;
-}
-.preview-row[data-selected="false"] code {
-  opacity: 0.8;
-}
 .MuiSwitch-switchBase,
 .MuiSwitch-thumb,
 .MuiSwitch-track {
@@ -814,12 +850,6 @@ body {
   transition-timing-function: var(--motion-ease) !important;
 }
 @container application (max-width: 700px) {
-  .export-library-actions .MuiButton-root {
-    padding-inline: 8px;
-  }
-  .export-library-actions .MuiButton-startIcon {
-    display: none;
-  }
   .export-dialog .MuiDialogContent-root {
     padding: 8px 10px 0;
   }
@@ -893,6 +923,28 @@ body {
   }
   .brand-short {
     display: inline;
+  }
+}
+@container application (max-width: 592px) {
+  .titlebar-tools .titlebar-library {
+    margin-inline: 0;
+    padding-inline: 6px;
+  }
+}
+@container application (max-width: 500px) {
+  .desktop-titlebar .titlebar-library .library-label {
+    display: none;
+  }
+  .desktop-titlebar .titlebar-library .MuiButton-startIcon {
+    margin-inline: 0;
+  }
+}
+@container application (max-width: 380px) {
+  .titlebar-tools .titlebar-library .library-label {
+    display: none;
+  }
+  .titlebar-tools .titlebar-library .MuiButton-startIcon {
+    margin-inline: 0;
   }
 }
 @container application (max-width: 560px) {
@@ -1036,6 +1088,68 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+.selection-icon rect {
+  fill-opacity: 0;
+}
+.MuiCheckbox-root:is(.Mui-checked, .MuiCheckbox-indeterminate)
+  .selection-icon
+  rect {
+  fill-opacity: 1;
+}
+.selection-icon path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+.MuiCheckbox-root.Mui-checked:not(.MuiCheckbox-indeterminate) .selection-tick,
+.MuiCheckbox-root.MuiCheckbox-indeterminate .selection-dash {
+  opacity: 1;
+  stroke-dashoffset: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .MuiCheckbox-root.MuiButtonBase-root {
+    transition:
+      color var(--motion-quick) var(--motion-ease),
+      background-color var(--motion-quick) var(--motion-ease);
+  }
+  .MuiCheckbox-root .selection-icon {
+    transition: transform var(--motion-quick) var(--motion-ease);
+  }
+  .selection-icon rect {
+    transition: fill-opacity var(--motion-quick) var(--motion-ease);
+  }
+  .selection-icon path {
+    transition:
+      stroke-dashoffset var(--motion-standard) var(--motion-ease),
+      opacity var(--motion-quick) var(--motion-ease);
+  }
+  .MuiCheckbox-root:active .selection-icon {
+    transform: scale(0.84);
+  }
+  .segmented-option:active > input:enabled + span {
+    transform: scale(0.97);
+  }
+  .domain-row,
+  .analysis-panel .MuiTableRow-root,
+  .MuiAutocomplete-option {
+    transition: background-color var(--motion-quick) var(--motion-ease);
+  }
+  .domain-row .domain-details {
+    transition: opacity var(--motion-quick) var(--motion-ease);
+  }
+}
+.domain-row[data-selected="false"] .domain-details {
+  opacity: 0.72;
+}
+@media (forced-colors: active) {
+  .MuiCheckbox-root .selection-icon {
+    forced-color-adjust: none;
+    color: ButtonText;
+  }
+  .MuiCheckbox-root .selection-icon g {
+    stroke: ButtonFace;
   }
 }
 .motion-row {

@@ -1,5 +1,6 @@
 import { createTheme } from "@mui/material/styles";
 import DialogMotion from "./DialogMotion";
+import { checkboxIcon } from "./CheckboxIcon";
 
 const smallFieldHeight = 40;
 
@@ -44,6 +45,18 @@ export const makeTheme = (dark: boolean, reducedMotion = false) =>
     },
     shape: { borderRadius: 12 },
     components: {
+      MuiCheckbox: {
+        defaultProps: {
+          icon: checkboxIcon,
+          checkedIcon: checkboxIcon,
+          indeterminateIcon: checkboxIcon,
+        },
+        styleOverrides: {
+          root: {
+            "& .selection-icon g": { stroke: dark ? "#1e1c23" : "#fff" },
+          },
+        },
+      },
       MuiTab: {
         styleOverrides: {
           root: { minHeight: 42, paddingBlock: 8, paddingInline: 14 },

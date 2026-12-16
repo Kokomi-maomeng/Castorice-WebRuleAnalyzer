@@ -233,7 +233,8 @@
   overflow-wrap: anywhere;
   border-inline-start-width: 1px;
   border-inline-start-style: solid;
-  padding: 12px;
+  padding: 0 10px 10px;
+  container-type: inline-size;
 }
 
 .library-workspace[data-wide="false"] .library-settings {
@@ -250,26 +251,54 @@
   flex: none;
 }
 
+.library-settings-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  margin-inline: -10px;
+  padding: 10px 10px 6px;
+  align-items: center;
+  gap: 4px;
+}
+.library-settings-header .MuiButton-root {
+  padding-inline: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
 .library-source {
   border-width: 1px;
   border-style: solid;
   border-radius: 12px;
   padding: 10px;
-}
-
-.library-source-heading,
-.library-source-actions {
-  align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
 }
-
 .library-source-heading {
-  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
 }
-
-.library-source-actions {
-  margin-block-start: 6px;
+.library-license {
+  margin-inline-start: auto;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  white-space: nowrap;
+}
+@container (max-width: 297px) {
+  .library-settings-header .library-clear-text {
+    display: none;
+  }
+  .library-settings-header .MuiButton-startIcon {
+    margin: 0;
+  }
+}
+@container (max-width: 246px) {
+  .library-settings-header {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .library-settings-header .MuiButton-root {
+    padding-inline: 3px;
+  }
 }
 
 @container application (max-width: 650px) or (max-height: 520px) {

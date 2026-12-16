@@ -1,7 +1,9 @@
 """Linux window adapter. The shared frontend renders the title bar."""
 import json
+import os
 import signal
 import sys
+import tempfile
 from urllib.parse import urlsplit
 
 import gi
@@ -12,6 +14,73 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
 
+def restore_window(window, config):
+    display = window.get_display()
+    area = display.get_primary_monitor() or display.get_monitor(0)
+    width, height = config["size"]
+    x = y = None
+    maximized = False
+    try:
+        with open(config["state_path"], "rb") as file:
+            data = file.read(4097)
+            if len(data) > 4096:
+                raise ValueError("Oversized window state")
+            state = json.loads(data)
+        if (not isinstance(state, dict) or
+                any(type(state.get(key)) is not int or abs(state[key]) > 1000000
+                    for key in ("x", "y", "width", "height")) or
+                min(state["width"], state["height"]) <= 0):
+            raise ValueError("Invalid bounds")
+        width, height = state["width"], state["height"]
+        maximized = state.get("maximized") is True
+        cx, cy = state["x"] + width // 2, state["y"] + height // 2
+        for i in range(display.get_n_monitors()):
+            monitor = display.get_monitor(i)
+            rect = monitor.get_geometry()
+            if rect.x <= cx < rect.x + rect.width and rect.y <= cy < rect.y + rect.height:
+                area = monitor
+                x, y = state["x"], state["y"]
+                break
+    except (OSError, ValueError, RecursionError):
+        pass
+
+    # GDK reports logical coordinates. On Wayland placement is compositor-owned.
+    min_width, min_height = config["minimum_size"]
+    if area:
+        work = area.get_workarea()
+        min_width = min(min_width, work.width)
+        min_height = min(min_height, work.height)
+        width = min(max(width, min_width), work.width)
+        height = min(max(height, min_height), work.height)
+        x = (work.x + (work.width - width) // 2 if x is None else
+             min(max(x, work.x), work.x + work.width - width))
+        y = (work.y + (work.height - height) // 2 if y is None else
+             min(max(y, work.y), work.y + work.height - height))
+        window.move(x, y)
+    window.set_default_size(width, height)
+    window.set_size_request(min_width, min_height)
+    if maximized:
+        window.maximize()
+    return {"x": x or 0, "y": y or 0, "width": width, "height": height,
+            "maximized": maximized}
+
+
+def save_window(path, state):
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(path), mode="w", delete=False) as file:
+            temp = file.name
+            json.dump(state, file)
+        os.replace(temp, path)
+    except OSError as error:
+        print(error, file=sys.stderr)
+        if temp:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+
+
 def main():
     config = json.load(sys.stdin)
     origin = config["url"]
@@ -20,9 +89,7 @@ def main():
 
     window = Gtk.Window(title="Castorice-WebRuleAnalyzer")
     window.set_decorated(False)
-    window.set_default_size(*config["size"])
-    window.set_size_request(*config["minimum_size"])
-    window.set_position(Gtk.WindowPosition.CENTER)
+    state = restore_window(window, config)
     window.connect("destroy", lambda *_: Gtk.main_quit())
 
     manager = WebKit2.UserContentManager()
@@ -82,6 +149,7 @@ def main():
         action = message.get_js_value().to_string()
         if action == "ready":
             reveal()
+            publish_maximized()
         elif action == "minimize":
             window.iconify()
         elif action == "toggle-maximize":
@@ -91,11 +159,24 @@ def main():
         elif action == "move" and last_press is not None:
             window.get_window().begin_move_drag_for_device(*last_press)
 
+    def configure(_window, event):
+        flags = window.get_window().get_state()
+        if not (flags & (Gdk.WindowState.MAXIMIZED | Gdk.WindowState.ICONIFIED |
+                         Gdk.WindowState.FULLSCREEN)) and not window.is_maximized():
+            x, y = window.get_position()
+            state.update(x=x, y=y, width=event.width, height=event.height)
+        return False
+
+    def publish_maximized():
+        value = json.dumps(state["maximized"])
+        js = f"window.dispatchEvent(new CustomEvent('castorice-window-state', {{detail: {value}}}));"
+        view.evaluate_javascript(js, -1, None, None, None, None, None)
+
     def window_state(_window, event):
-        if event.changed_mask & Gdk.WindowState.MAXIMIZED:
-            value = json.dumps(bool(event.new_window_state & Gdk.WindowState.MAXIMIZED))
-            js = f"window.dispatchEvent(new CustomEvent('castorice-window-state', {{detail: {value}}}));"
-            view.evaluate_javascript(js, -1, None, None, None, None, None)
+        if (event.changed_mask & (Gdk.WindowState.MAXIMIZED | Gdk.WindowState.ICONIFIED)
+                and not (event.new_window_state & Gdk.WindowState.ICONIFIED)):
+            state["maximized"] = bool(event.new_window_state & Gdk.WindowState.MAXIMIZED)
+            publish_maximized()
         return False
 
     def navigation(_view, decision, kind):
@@ -124,6 +205,8 @@ def main():
         nonlocal closing
         if closing:
             return True
+        if window.get_visible():
+            save_window(config["state_path"], state)
         if not window.get_visible() or not window.get_settings().get_property("gtk-enable-animations"):
             return False
         closing = True
@@ -154,6 +237,7 @@ def main():
     view.connect("decide-policy", navigation)
     view.connect("button-press-event", press)
     view.connect("motion-notify-event", motion)
+    window.connect("configure-event", configure)
     window.connect("window-state-event", window_state)
     window.connect("delete-event", close_with_transition)
     view.connect("web-process-terminated", lambda *_: close())

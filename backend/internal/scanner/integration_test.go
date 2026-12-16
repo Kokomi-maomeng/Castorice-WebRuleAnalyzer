@@ -18,7 +18,6 @@ import (
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/browser"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
-	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/rules"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/testsite"
@@ -101,11 +100,19 @@ func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
 		return strings.HasSuffix(task.CurrentPage, "#/spa") && task.PageTitle == "SPA fixture route" &&
 			len(task.Pages) == 2 && task.Pages[1].Status == "visited"
 	})
+	// Visit the same two routes again before the third distinct page ends the scan.
+	if err = chromedp.Run(tab, chromedp.Evaluate(`history.pushState({}, "", "/"); history.pushState({}, "", "/#/spa"); history.replaceState({}, "", "/#/spa")`, nil)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(func(task model.ScanTask) bool {
+		return len(task.Pages) == 2 && task.Pages[0].Visits == 2 && task.Pages[1].Visits == 2
+	})
 	if err = chromedp.Run(tab, chromedp.Navigate(base+"/error-page")); err != nil && !strings.Contains(err.Error(), "context canceled") {
 		t.Log("browser may close at the page limit:", err)
 	}
 	finished := waitTask(t, m, task.ID)
 	if finished.EndReason != "page_limit" || finished.MainStatus != 503 || len(finished.Pages) != 3 ||
+		finished.Pages[0].Visits != 2 || finished.Pages[1].Visits != 2 || finished.Pages[2].Visits != 0 ||
 		finished.Pages[2].Status != "failed" || finished.Summary.FailedPages != 1 || finished.PageTitle == "SPA fixture route" {
 		t.Fatalf("incorrect interactive coverage: %+v", finished)
 	}
@@ -128,16 +135,12 @@ func fixtureManager(t *testing.T) (*Manager, string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	ruleManager, err := rules.NewManager(store)
-	if err != nil {
-		t.Fatal(err)
-	}
 	mappings := map[string]netip.Addr{}
 	for _, host := range []string{"scan.test", "assets.scan.test", "api.scan.test"} {
 		mappings[host+":"+u.Port()] = netip.MustParseAddr("127.0.0.1")
 	}
 	sessions := filepath.Join(root, "sessions")
-	manager := NewManager(store, ruleManager, Engine{Policy: security.Policy{TestMappings: mappings}, SessionDir: sessions})
+	manager := NewManager(store, Engine{Policy: security.Policy{TestMappings: mappings}, SessionDir: sessions})
 	t.Cleanup(manager.Close)
 	return manager, "http://scan.test:" + u.Port(), sessions
 }
@@ -207,6 +210,7 @@ func TestBrowserCaptureExploreAndHistory(t *testing.T) {
 		t.Fatalf("requests=%d err=%v", total, err)
 	}
 	types := map[string]bool{}
+	hasFullURL := false
 	hasRedirect, hasFail, hasLate, hasWS, hasStatus := false, false, false, false, false
 	ids := map[string]bool{}
 	for _, r := range requests {
@@ -220,12 +224,13 @@ func TestBrowserCaptureExploreAndHistory(t *testing.T) {
 		hasLate = hasLate || strings.Contains(r.URL, "/api/late")
 		hasWS = hasWS || r.ResourceType == "WebSocket" && r.StatusCode == 101
 		hasStatus = hasStatus || r.StatusCode == 503
-		if strings.Contains(r.URL, "fixture-secret") {
-			t.Fatal("query token persisted")
-		}
+		hasFullURL = hasFullURL || strings.HasSuffix(r.URL, "/api/data?token=fixture-secret")
 		if strings.Contains(r.URL, "/logout") || strings.Contains(r.URL, "/delete") {
 			t.Fatal("unsafe link visited")
 		}
+	}
+	if !hasFullURL {
+		t.Error("full fixture request URL missing from saved requests")
 	}
 	for _, typ := range []string{"Document", "Script", "Stylesheet", "Image", "Font", "Fetch", "WebSocket"} {
 		if !types[typ] {
@@ -238,6 +243,9 @@ func TestBrowserCaptureExploreAndHistory(t *testing.T) {
 	visited, unvisited := 0, 0
 	hasSPA := false
 	for _, page := range finished.Pages {
+		if (page.Status == "visited" && page.Visits != 1) || (page.Status != "visited" && page.Visits != 0) {
+			t.Fatalf("unexpected automatic page count: %+v", page)
+		}
 		hasSPA = hasSPA || strings.Contains(page.URL, "#/spa")
 		if page.Status == "visited" {
 			visited++

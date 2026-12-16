@@ -69,6 +69,7 @@ func Supervisor() error {
 	input, _ := json.Marshal(map[string]any{
 		"url":                 service.URL,
 		"init":                windowBridge(service.URL, paths, "window.webkit.messageHandlers.castoriceWindow.postMessage(action);", "undefined"),
+		"state_path":          filepath.Join(paths.Data, "window.json"),
 		"size":                [2]int{windowWidth, windowHeight},
 		"minimum_size":        [2]int{minWindowWidth, minWindowHeight},
 		"close_transition_ms": closeTransition.Milliseconds(),

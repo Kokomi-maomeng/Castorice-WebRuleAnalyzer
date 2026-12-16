@@ -27,34 +27,12 @@ export interface StorageUsage {
 }
 export interface PageRecord {
   url: string;
-  depth: number;
+  visits?: number;
   status: string;
   reason?: string;
   diagnostic?: Diagnostic;
   observation_end?: string;
   observation_ms?: number;
-}
-export interface RuleEvidence {
-  hostname: string;
-  rule_type: string;
-  rule_value: string;
-  target: boolean;
-}
-export interface RuleMatch {
-  relation?: "target" | "dependency" | "keyword";
-  evidence?: RuleEvidence[];
-  category_id: string;
-  category: string;
-  source: string;
-  version: string;
-  path?: string;
-  score: number;
-  confidence: string;
-  reasons: string[];
-  matched_domains: string[];
-  coverage: number;
-  suitable: boolean;
-  broad: boolean;
 }
 export interface ScanTask {
   diagnostic?: Diagnostic;
@@ -67,8 +45,6 @@ export interface ScanTask {
   target_scheme?: "http" | "https";
   target_port?: string;
   target_redacted?: boolean;
-  canonical_host?: string;
-  rule_cache_available?: boolean;
   status: string;
   recording_paused?: boolean;
   options: ScanOptions;
@@ -82,11 +58,6 @@ export interface ScanTask {
   domain_count: number;
   ip_count: number;
   pages: PageRecord[];
-  matches: RuleMatch[];
-  recommended_category?: string;
-  match_note?: string;
-  matched_category_count?: number;
-  matches_truncated?: boolean;
 }
 export interface ScanTarget {
   host: string;
@@ -135,7 +106,7 @@ export interface TaskEvent {
 }
 export interface RuleSource {
   archived_on?: string;
-  auto_update: boolean;
+  remote_updated_at?: string;
   checked_at?: string;
   remote_version?: string;
   license_text?: string;

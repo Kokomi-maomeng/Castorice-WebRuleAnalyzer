@@ -43,6 +43,7 @@ type runtimeTask struct {
 	pageURL           observedPage
 	pageVersion       uint64
 	pageRoute         observedPage
+	pendingRoutes     []routeVisits
 	pageResult        string
 	pagesByKey        map[[sha256.Size]byte]int
 	pageFailureFor    func(string) *model.Diagnostic
@@ -113,13 +114,12 @@ func (r *runtimeTask) summaryLocked() *model.RequestSummary {
 		}
 	}
 	for _, page := range r.task.Pages {
-		s.AddPage(page.Status)
+		s.AddPage(page)
 	}
 	return s
 }
 func cloneTask(t model.ScanTask) model.ScanTask {
 	t.Pages = append([]model.PageRecord{}, t.Pages...)
-	t.Matches = append([]model.RuleMatch{}, t.Matches...)
 	return t
 }
 func (r *runtimeTask) domainList() []model.DomainRecord {
@@ -198,7 +198,7 @@ func (r *runtimeTask) add(id network.RequestID, raw, method, resource, source, i
 	}
 	r.domains[host] = d
 	r.dirtyDomains[host] = true
-	req := model.NetworkRequest{ID: key, CDPID: string(id), TaskID: r.task.ID, Time: wall, Method: method, URL: security.RedactURL(raw), Hostname: host, HostKind: kind, Scheme: u.Scheme, ResourceType: resource, SourcePage: security.RedactPageURL(source), Initiator: init, State: "pending", FirstDomain: !exists}
+	req := model.NetworkRequest{ID: key, CDPID: string(id), TaskID: r.task.ID, Time: wall, Method: method, URL: raw, Hostname: host, HostKind: kind, Scheme: u.Scheme, ResourceType: resource, SourcePage: security.RedactPageURL(source), Initiator: init, State: "pending", FirstDomain: !exists}
 	r.requests[key] = req
 	r.active[id] = key
 	r.starts[key] = mono
@@ -255,7 +255,7 @@ func (r *runtimeTask) onEvent(ev any) {
 			delete(r.active, e.RequestID)
 			return
 		}
-		r.add(e.RequestID, e.Request.URL, e.Request.Method, string(e.Type), e.DocumentURL, initiator(e.Initiator), wallTime(e.WallTime), monotonic(e.Timestamp))
+		r.add(e.RequestID, e.Request.URL+e.Request.URLFragment, e.Request.Method, string(e.Type), e.DocumentURL, initiator(e.Initiator), wallTime(e.WallTime), monotonic(e.Timestamp))
 	case *network.EventResponseReceived:
 		if r.task.Options.Mode != "interactive" && e.Type == network.ResourceTypeDocument && e.FrameID == r.mainFrame && e.Response != nil {
 			r.task.MainStatus = int(e.Response.Status)

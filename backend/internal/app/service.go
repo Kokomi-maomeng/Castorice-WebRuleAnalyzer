@@ -36,7 +36,6 @@ type Service struct {
 	cancel           context.CancelFunc
 	done             chan error
 	once             sync.Once
-	rulesDone        chan struct{}
 	dataLock         io.Closer
 	AccessConfigured bool
 }
@@ -132,7 +131,7 @@ func Start(o Options) (*Service, error) {
 		store.Close()
 		return nil, err
 	}
-	scans := scanner.NewManager(store, rm, scanner.Engine{Policy: o.Policy, SessionDir: sessionDir, BrowserPath: managedBrowser})
+	scans := scanner.NewManager(store, scanner.Engine{Policy: o.Policy, SessionDir: sessionDir, BrowserPath: managedBrowser})
 	handler, err := api.New(store, scans, rm, base, o.DevOrigin)
 	if err != nil {
 		scans.Close()
@@ -143,8 +142,7 @@ func Start(o Options) (*Service, error) {
 	handler.SaveExport = o.SaveExport
 	handler.VerifyAccess = verifyAccess
 	server := &http.Server{Handler: handler.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
-	s := &Service{URL: base, Scans: scans, Store: store, server: server, cancel: cancel, done: make(chan error, 1), rulesDone: make(chan struct{}), dataLock: dataLock, AccessConfigured: needsAccess}
-	go func() { defer close(s.rulesDone); rm.Run(ctx) }()
+	s := &Service{URL: base, Scans: scans, Store: store, server: server, cancel: cancel, done: make(chan error, 1), dataLock: dataLock, AccessConfigured: needsAccess}
 	go func() { s.done <- server.Serve(listener) }()
 	started = true
 	return s, nil
@@ -158,7 +156,6 @@ func (s *Service) Close() {
 		if err := s.server.Shutdown(ctx); err != nil {
 			_ = s.server.Close()
 		}
-		<-s.rulesDone
 		s.Scans.Close()
 		_ = s.Store.Close()
 		_ = s.dataLock.Close()

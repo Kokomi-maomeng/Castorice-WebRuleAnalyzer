@@ -4,6 +4,7 @@ import {
   Autocomplete,
   Box,
   Button,
+  ButtonBase,
   Checkbox,
   Chip,
   CircularProgress,
@@ -14,7 +15,6 @@ import {
   DialogTitle,
   FormControlLabel,
   IconButton,
-  LinearProgress,
   MenuItem,
   Pagination,
   Stack,
@@ -49,13 +49,15 @@ import type {
   Settings,
 } from "../types";
 import { api, copy, download } from "../services/api";
+import useRuleUpdates from "../hooks/useRuleUpdates";
 import useRangeSelection from "../hooks/useRangeSelection";
 import { selectAllInList } from "../utils/selection";
 import { errorMessage, ruleCatalogKey, tipText } from "../utils/format";
+import ExportPopover, { type ExportMenu, RuleDownloads } from "./ExportPopover";
 import ContextHelp from "./ContextHelp";
 import SegmentedControl from "./SegmentedControl";
 import NumberedTextEditor, { lineNumberText } from "./NumberedTextEditor";
-import "../styles/export-v2.css";
+import "../styles/export.css";
 
 interface Props {
   open?: boolean;
@@ -65,7 +67,6 @@ interface Props {
   settings: Settings;
   onClose: () => void;
   notify: (s: string) => void;
-  onRematch: () => void;
 }
 const suffixWarning =
   "已主动选择 DOMAIN-SUFFIX：这会包含观察 Hostname 的全部子域名，扩大匹配范围。";
@@ -89,7 +90,7 @@ function entryKey(entry: ExportResult["entries"][number]) {
 
 type PageSize = number | "all";
 const entryPageSizes = [30, 60, 100];
-const contentPageSizes: PageSize[] = [100, 200, 500, "all"];
+const contentPageSizes: PageSize[] = [200, 500, "all"];
 
 function Pager(p: {
   count: number;
@@ -163,18 +164,17 @@ export default function ExportDialog(p: Props) {
   const [filename, setFilename] = useState(defaultFilename);
   const [suffix, setSuffix] = useState(false);
   const [listOnly, setListOnly] = useState(false);
+  const [menu, setMenu] = useState<ExportMenu>();
+  const closeMenu = useCallback(() => setMenu(undefined), []);
+  function toggleMenu(kind: ExportMenu["kind"], anchor: HTMLElement) {
+    setCategoryOpen(false);
+    setMenu((old) => (old?.kind === kind ? undefined : { kind, anchor }));
+  }
   const [categories, setCategories] = useState<RuleCategory[]>([]);
-  const [sources, setSources] = useState<RuleSource[]>([]);
-  const [categoryIDs, setCategoryIDs] = useState<string[]>(
-    p.task.matches.some(
-      (m) =>
-        m.category_id === p.task.recommended_category &&
-        m.relation === "target" &&
-        m.suitable,
-    )
-      ? [p.task.recommended_category!]
-      : [],
-  );
+  const updates = useRuleUpdates();
+  const { sources, setSources, revision } = updates;
+  const inFlightSources = updates.pending ? sources : undefined;
+  const [categoryIDs, setCategoryIDs] = useState<string[]>([]);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<{
     result: ExportResult;
@@ -183,11 +183,10 @@ export default function ExportDialog(p: Props) {
   }>();
   const [error, setError] = useState("");
   const [libraryError, setLibraryError] = useState("");
-  const [syncError, setSyncError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [loadingLibrary, setLoadingLibrary] = useState(true);
   const [loadingCategory, setLoadingCategory] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [reload, setReload] = useState(0);
   const [copyPreview, setCopyPreview] = useState<{
     key: string;
@@ -231,9 +230,8 @@ export default function ExportDialog(p: Props) {
     });
   }, []);
 
-  // Poll while open: another window or automatic updating may populate an empty cache.
+  // Other windows may manually change the local cache.
   useEffect(() => {
-    if (syncing) return;
     const controller = new AbortController();
     let pending = false;
     let catalog = "";
@@ -242,14 +240,11 @@ export default function ExportDialog(p: Props) {
       pending = true;
       try {
         const request = { signal: controller.signal };
-        const sources = await api<RuleSource[]>(
-          ruleSourcesPath,
-          "GET",
-          undefined,
-          request,
-        );
+        const sources =
+          inFlightSources ??
+          (await api<RuleSource[]>(ruleSourcesPath, "GET", undefined, request));
         if (controller.signal.aborted) return;
-        setSources(sources);
+        if (!inFlightSources) setSources(sources);
         const nextCatalog = ruleCatalogKey(sources);
         if (catalog !== nextCatalog) {
           const c = await api<RuleCategory[]>(
@@ -276,13 +271,14 @@ export default function ExportDialog(p: Props) {
       controller.abort();
       clearInterval(timer);
     };
-  }, [applyCategories, reload, syncing]);
+  }, [applyCategories, reload, revision, inFlightSources, setSources]);
 
   const selectedCategories = useMemo(
     () => categories.filter((c) => categoryIDs.includes(c.id)),
     [categories, categoryIDs],
   );
   const needsCategory = mode === "merged" && !categoryIDs.length;
+  const previewMode = needsCategory ? "observed" : mode;
   const domainSnapshot = JSON.stringify(p.domains.map((d) => d.hostname));
   const categorySnapshot = JSON.stringify(
     Object.fromEntries(
@@ -301,13 +297,13 @@ export default function ExportDialog(p: Props) {
   const job = useMemo<ExportJob>(
     () => ({
       task_id: p.task.id,
-      mode: mode === "merged" && !categoryIDs.length ? "observed" : mode,
-      category_ids: mode === "merged" ? categoryIDs : [],
+      mode: previewMode,
+      category_ids: previewMode === "merged" ? categoryIDs : [],
       category_versions: JSON.parse(categorySnapshot) as Record<string, string>,
       format,
       policy,
       filename: filenameForExport,
-      list_only: listOnly,
+      list_only: format === "clash" && listOnly,
       use_suffix: suffix,
       domains: JSON.parse(domainSnapshot) as string[],
       excluded: [...excluded],
@@ -315,7 +311,7 @@ export default function ExportDialog(p: Props) {
     [
       p.task.id,
       domainSnapshot,
-      mode,
+      previewMode,
       categoryIDs,
       categorySnapshot,
       format,
@@ -343,77 +339,73 @@ export default function ExportDialog(p: Props) {
         job.task_id,
         job.mode,
         job.category_ids,
+        job.category_versions,
         job.use_suffix,
         job.domains,
       ]),
     [job],
   );
+  const result = preview?.result;
+  const currentScope = preview?.scope === scope && !loadingCategory;
+  const totalEntries = result?.entries.length ?? 0;
+  const totalSelected = useMemo(() => {
+    if (!excluded.size) return totalEntries;
+    return (
+      result?.entries.reduce(
+        (count, entry) => count + Number(!excluded.has(entryKey(entry))),
+        0,
+      ) ?? 0
+    );
+  }, [result?.entries, totalEntries, excluded]);
+  const emptySelection =
+    currentScope && totalEntries > 0 && totalSelected === 0;
+  // Coalesce keystrokes, but respond promptly to clicks and the first preview.
+  const lastText = useRef({ policy, filenameForExport });
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
+    const typing =
+      policy !== lastText.current.policy ||
+      filenameForExport !== lastText.current.filenameForExport;
+    lastText.current = { policy, filenameForExport };
     setError("");
-    if (loadingCategory) return;
-    const timer = setTimeout(() => {
-      void api<ExportResult>("/export", "POST", job, {
-        signal: controller.signal,
-      })
-        .then((result) => {
-          if (!controller.signal.aborted) setPreview({ result, scope, key });
+    setLoading(!emptySelection);
+    // An empty selection is a normal editing state. Keep its rows in place.
+    if (loadingCategory || emptySelection) return;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => {
+        void api<ExportResult>("/export", "POST", job, {
+          signal: controller.signal,
         })
-        .catch((e) => {
-          if (!controller.signal.aborted) {
-            setError(errorMessage(e));
-            if (e instanceof Error && "status" in e && e.status === 409)
-              setReload((v) => v + 1);
-          }
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
-    }, 180);
+          .then((result) => {
+            if (!controller.signal.aborted) setPreview({ result, scope, key });
+          })
+          .catch((e) => {
+            if (!controller.signal.aborted) {
+              setError(errorMessage(e));
+              if (e instanceof Error && "status" in e && e.status === 409)
+                setReload((v) => v + 1);
+            }
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setLoading(false);
+          });
+      },
+      typing ? 180 : 35,
+    );
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [job, scope, key, loadingCategory]);
+  }, [
+    job,
+    scope,
+    key,
+    loadingCategory,
+    emptySelection,
+    policy,
+    filenameForExport,
+  ]);
 
-  async function syncLibrary() {
-    setSyncing(true);
-    setLibraryError("");
-    setSyncError("");
-    const failures: string[] = [];
-    // The cache has one writer. Keep the download active through all sources and the refresh.
-    for (const source of sources) {
-      try {
-        await api(
-          "/rules/sync",
-          "POST",
-          { source: source.id },
-          { timeoutMs: 610_000 },
-        );
-      } catch (e) {
-        failures.push(`${source.id}：${errorMessage(e)}`);
-      }
-    }
-    try {
-      if (!mounted.current) return;
-      const [latestSources, latestCategories] = await Promise.all([
-        api<RuleSource[]>(ruleSourcesPath),
-        api<RuleCategory[]>("/rules/categories"),
-      ]);
-      if (!mounted.current) return;
-      setSources(latestSources);
-      applyCategories(latestCategories);
-      if (latestCategories.length) p.onRematch();
-    } catch (e) {
-      failures.push(errorMessage(e));
-    } finally {
-      if (mounted.current) {
-        setSyncError(failures.join("。"));
-        setSyncing(false);
-      }
-    }
-  }
   async function choose(values: RuleCategory[]) {
     const request = ++categoryRequest.current;
     categoryLoading.current = true;
@@ -442,7 +434,6 @@ export default function ExportDialog(p: Props) {
       setCategories((old) =>
         old.map((c) => resolved.find((r) => r.id === c.id) || c),
       );
-      p.onRematch();
     } catch (e) {
       if (mounted.current && categoryRequest.current === request) {
         setCategoryIDs(committedCategories.current);
@@ -456,17 +447,15 @@ export default function ExportDialog(p: Props) {
     }
   }
 
-  // Keep the last list in place during recomputation; stale output cannot be saved.
-  const result = preview?.result;
-  const currentScope = preview?.scope === scope && !loadingCategory;
-  const fresh =
-    !loading &&
-    !loadingCategory &&
+  // Keep the previous preview visible, but never copy or save stale output.
+  const valid =
+    !!result &&
+    !emptySelection &&
     !needsCategory &&
     !error &&
-    !(mode === "merged" && libraryError) &&
-    preview?.key === key &&
-    !!result;
+    !(mode === "merged" && libraryError);
+  const fresh =
+    valid && !loading && !verifying && currentScope && preview?.key === key;
   const entries = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (
@@ -499,16 +488,6 @@ export default function ExportDialog(p: Props) {
   const pageSelected = pageEntries.filter(
     (e) => !excluded.has(entryKey(e)),
   ).length;
-  const totalEntries = result?.entries.length ?? 0;
-  const totalSelected = useMemo(() => {
-    if (!excluded.size) return totalEntries;
-    return (
-      result?.entries.reduce(
-        (count, entry) => count + Number(!excluded.has(entryKey(entry))),
-        0,
-      ) ?? 0
-    );
-  }, [result?.entries, totalEntries, excluded]);
   const entryKeys = useMemo(() => entries.map(entryKey), [entries]);
   const setEntriesSelected = useCallback(
     (keys: readonly string[], selected: boolean) => {
@@ -529,7 +508,7 @@ export default function ExportDialog(p: Props) {
     isSelected: (key) => !excluded.has(key),
     onSelect: setEntriesSelected,
   });
-  const content = draft ?? result?.content ?? "";
+  const content = emptySelection ? "" : (draft ?? result?.content ?? "");
   const lines = useMemo(
     () =>
       tab === 1 && !editing && !manualCopy && content
@@ -571,23 +550,12 @@ export default function ExportDialog(p: Props) {
     contentScroll.current?.scrollTo?.(0, 0);
   }, [actualContentPage, lineSize]);
   const hasRuleCategories = categories.length > 0;
-  const updating =
-    syncing ||
-    (!hasRuleCategories && sources.some((s) => s.status === "syncing"));
-  const showLibraryControls =
-    !loadingLibrary &&
-    !libraryError &&
-    !hasRuleCategories &&
-    sources.length > 0;
-  const downloadFailure = hasRuleCategories
-    ? ""
-    : syncError ||
-      sources
-        .flatMap((source) =>
-          source.error ? [`${source.id}：${source.error}`] : [],
-        )
-        .join("。");
-  const canSaveFile = fresh && (!window.castoriceDesktop || !!filename.trim());
+  const validFilename = !window.castoriceDesktop || !!filename.trim();
+  const canSaveFile = fresh && validFilename;
+  function refreshLibrary() {
+    setLoadingLibrary(true);
+    setReload((v) => v + 1);
+  }
   const scopeWarnings = [
     ...(p.task.status !== "completed" ||
     (p.task.summary &&
@@ -608,7 +576,7 @@ export default function ExportDialog(p: Props) {
       void action(result).catch((e) => p.notify(errorMessage(e)));
       return;
     }
-    setLoading(true);
+    setVerifying(true);
     void api<ExportResult>("/export", "POST", job)
       .then((current) => action(current))
       .catch((e) => {
@@ -616,7 +584,7 @@ export default function ExportDialog(p: Props) {
         setReload((v) => v + 1);
       })
       .finally(() => {
-        if (mounted.current) setLoading(false);
+        if (mounted.current) setVerifying(false);
       });
   }
 
@@ -656,7 +624,12 @@ export default function ExportDialog(p: Props) {
       aria-labelledby="export-dialog-title"
       slotProps={{ transition: { onExited: p.onExited } }}
       open={p.open ?? true}
-      onClose={p.onClose}
+      onClose={(_, reason) => {
+        if (menu && reason === "escapeKeyDown") {
+          menu.anchor.focus({ preventScroll: true });
+          closeMenu();
+        } else p.onClose();
+      }}
       maxWidth="lg"
       fullWidth
       className="export-dialog"
@@ -692,7 +665,10 @@ export default function ExportDialog(p: Props) {
           aria-controls="export-settings"
           sx={{ ml: "auto", flexShrink: 0 }}
           onClick={() => {
-            if (settingsOpen) setCategoryOpen(false);
+            if (settingsOpen) {
+              setCategoryOpen(false);
+              closeMenu();
+            }
             setSettingsOpen(!settingsOpen);
           }}
         >
@@ -723,247 +699,185 @@ export default function ExportDialog(p: Props) {
               onChange={(next) => {
                 setMode(next);
                 setStateFilter("all");
-                setExcluded(new Set());
+                setExcluded((old) => (old.size ? new Set() : old));
                 setPage(0);
               }}
             />
-            <SegmentedControl
-              label="输出格式"
-              className="export-format"
-              options={formats}
-              value={format}
-              onChange={setFormat}
-            />
+            <Box className="export-format">
+              <SegmentedControl
+                label="输出格式"
+                options={formats.map((option) =>
+                  option.value === "clash"
+                    ? {
+                        ...option,
+                        disclosure: {
+                          controls: "clash-options",
+                          expanded: menu?.kind === "clash",
+                          toggle: (anchor: HTMLInputElement) =>
+                            toggleMenu("clash", anchor),
+                        },
+                      }
+                    : option,
+                )}
+                value={format}
+                onChange={(next) => {
+                  closeMenu();
+                  setFormat(next);
+                }}
+              />
+            </Box>
             <TextField
               className="export-policy"
               label="策略组名称"
               value={policy}
               onChange={(e) => setPolicy(e.target.value)}
               disabled={format !== "clash"}
-              slotProps={{
-                input: {
-                  endAdornment: format === "clash" && (
-                    <ContextHelp label="查看策略组说明" className="export-hint">
-                      在 Clash 或 Mihomo 客户端配置的 proxy-groups
-                      中找到已有的名称，再将它填入这里
-                    </ContextHelp>
-                  ),
-                },
-              }}
             />
           </Box>
-          {(mode === "merged" || syncing) && (
-            <Box className="export-library">
-              <Box className="export-library-controls">
-                <Box
-                  className="export-library-field"
-                  data-downloading={updating || undefined}
-                >
-                  <Autocomplete
-                    multiple
-                    size="small"
-                    disabled={mode !== "merged"}
-                    options={categories}
-                    value={selectedCategories}
-                    inputValue={categoryQuery}
-                    onInputChange={(_, value, reason) => {
-                      // MUI's reset on new option/value objects must not erase typing.
-                      if (reason === "input" || reason === "clear")
-                        setCategoryQuery(value);
-                    }}
-                    open={categoryOpen && !!categoryQuery.trim()}
-                    onOpen={() => setCategoryOpen(true)}
-                    onClose={() => setCategoryOpen(false)}
-                    loading={loadingLibrary || loadingCategory}
-                    loadingText={
-                      loadingCategory
-                        ? "正在下载并验证分类…"
-                        : "正在读取规则分类…"
-                    }
-                    noOptionsText={
-                      hasRuleCategories
-                        ? "没有匹配的分类，请换个名称搜索"
-                        : libraryError
-                          ? "暂时无法读取分类，可重试"
-                          : "本地暂无可用的规则分类"
-                    }
-                    getOptionLabel={(c) => `${c.name} · ${c.source}`}
-                    getOptionKey={(c) => c.id}
-                    isOptionEqualToValue={(a, b) => a.id === b.id}
-                    filterOptions={(options, state) => {
-                      const q = state.inputValue.trim().toLowerCase();
-                      if (!q) return [];
-                      return options
-                        .filter((c) =>
-                          `${c.name} ${c.source}`.toLowerCase().includes(q),
-                        )
-                        .sort(
-                          (a, b) =>
-                            Number(b.name.toLowerCase() === q) -
-                              Number(a.name.toLowerCase() === q) ||
-                            Number(b.name.toLowerCase().startsWith(q)) -
-                              Number(a.name.toLowerCase().startsWith(q)),
-                        )
-                        .slice(0, 80);
-                    }}
-                    onChange={(_, values) => void choose(values)}
-                    renderValue={(values, getItemProps) => (
-                      <Box className="export-category-tags">
-                        {values.map((c, index) => {
-                          const { key, ...props } = getItemProps({ index });
-                          return (
-                            <Chip
-                              key={key}
-                              {...props}
-                              label={`${c.name} · ${c.source}`}
-                              title={`${c.name} · ${c.source}`}
-                              size="small"
-                            />
-                          );
-                        })}
-                      </Box>
-                    )}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        label="规则分类"
-                        error={showLibraryControls}
-                        required
-                        slotProps={{
-                          ...params.slotProps,
-                          htmlInput: {
-                            ...params.slotProps.htmlInput,
-                            "aria-label": "规则分类",
-                          },
-                        }}
-                        placeholder="搜索分类名称，如 Facebook"
-                      />
-                    )}
-                    renderOption={(props, option, state) => {
-                      const { key, ...rest } = props;
-                      return (
-                        <li key={key} {...rest}>
-                          <Checkbox
-                            checked={state.selected}
+          {mode === "merged" && (
+            <Box className="export-library motion-panel">
+              <Box className="export-category-row">
+                <Autocomplete
+                  multiple
+                  size="small"
+                  options={categories}
+                  value={selectedCategories}
+                  inputValue={categoryQuery}
+                  onInputChange={(_, value, reason) => {
+                    // MUI's reset on new option/value objects must not erase typing.
+                    if (reason === "input" || reason === "clear")
+                      setCategoryQuery(value);
+                  }}
+                  open={categoryOpen && !!categoryQuery.trim()}
+                  onOpen={() => setCategoryOpen(true)}
+                  onClose={() => setCategoryOpen(false)}
+                  loading={loadingLibrary || loadingCategory}
+                  loadingText={
+                    loadingCategory
+                      ? "正在下载并验证分类…"
+                      : "正在读取规则分类…"
+                  }
+                  noOptionsText={
+                    hasRuleCategories
+                      ? "没有匹配的分类，请换个名称搜索"
+                      : libraryError
+                        ? "暂时无法读取分类，可重试"
+                        : "本地暂无可用的规则分类"
+                  }
+                  getOptionLabel={(c) => `${c.name} · ${c.source}`}
+                  getOptionKey={(c) => c.id}
+                  isOptionEqualToValue={(a, b) => a.id === b.id}
+                  filterOptions={(options, state) => {
+                    const q = state.inputValue.trim().toLowerCase();
+                    if (!q) return [];
+                    return options
+                      .filter((c) =>
+                        `${c.name} ${c.source}`.toLowerCase().includes(q),
+                      )
+                      .sort(
+                        (a, b) =>
+                          Number(b.name.toLowerCase() === q) -
+                            Number(a.name.toLowerCase() === q) ||
+                          Number(b.name.toLowerCase().startsWith(q)) -
+                            Number(a.name.toLowerCase().startsWith(q)),
+                      )
+                      .slice(0, 80);
+                  }}
+                  onChange={(_, values) => void choose(values)}
+                  renderValue={(values, getItemProps) => (
+                    <Box className="export-category-tags">
+                      {values.map((c, index) => {
+                        const { key, ...props } = getItemProps({ index });
+                        return (
+                          <Chip
+                            key={key}
+                            {...props}
+                            label={`${c.name} · ${c.source}`}
+                            title={`${c.name} · ${c.source}`}
                             size="small"
-                            tabIndex={-1}
-                            disableRipple
-                            sx={{ pointerEvents: "none" }}
                           />
-                          <Box sx={{ minWidth: 0 }}>
-                            <Typography
-                              variant="body2"
-                              sx={{ overflowWrap: "anywhere" }}
-                            >
-                              {option.name}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                            >
-                              {option.source} ·{" "}
-                              {option.loaded
-                                ? `${option.rule_count} 条`
-                                : "按需下载"}
-                              {option.broad ? " · 通用集合" : ""}
-                            </Typography>
-                          </Box>
-                        </li>
-                      );
-                    }}
-                  />
-                  {updating && (
-                    <LinearProgress
-                      aria-label="正在下载规则库"
-                      className="export-library-progress"
+                        );
+                      })}
+                    </Box>
+                  )}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="规则分类"
+                      error={
+                        !loadingLibrary && !libraryError && !hasRuleCategories
+                      }
+                      required
+                      slotProps={{
+                        ...params.slotProps,
+                        htmlInput: {
+                          ...params.slotProps.htmlInput,
+                          "aria-label": "规则分类",
+                        },
+                      }}
+                      placeholder="搜索分类名称，如 Facebook"
                     />
                   )}
+                  renderOption={(props, option, state) => {
+                    const { key, ...rest } = props;
+                    return (
+                      <li key={key} {...rest}>
+                        <Checkbox
+                          checked={state.selected}
+                          size="small"
+                          tabIndex={-1}
+                          disableRipple
+                          sx={{ pointerEvents: "none" }}
+                        />
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            variant="body2"
+                            sx={{ overflowWrap: "anywhere" }}
+                          >
+                            {option.name}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {option.source} ·{" "}
+                            {option.loaded
+                              ? `${option.rule_count} 条`
+                              : "按需下载"}
+                            {option.broad ? " · 通用集合" : ""}
+                          </Typography>
+                        </Box>
+                      </li>
+                    );
+                  }}
+                />
+                <Box className="export-download-anchor">
+                  <Button
+                    variant="outlined"
+                    className="export-download-library"
+                    aria-label="下载规则库"
+                    aria-expanded={menu?.kind === "library"}
+                    aria-controls={
+                      menu?.kind === "library" ? "export-downloads" : undefined
+                    }
+                    sx={{ flexShrink: 0 }}
+                    startIcon={<DownloadRounded />}
+                    onClick={(event) =>
+                      toggleMenu("library", event.currentTarget)
+                    }
+                  >
+                    <span>下载规则库</span>
+                  </Button>
                 </Box>
-                {showLibraryControls && (
-                  <Stack direction="row" className="export-library-actions">
-                    <Button
-                      variant="outlined"
-                      startIcon={<DownloadRounded />}
-                      disabled={updating}
-                      onClick={() => void syncLibrary()}
-                    >
-                      下载规则库
-                    </Button>
-                    <ContextHelp label="查看规则库下载提示" error>
-                      本地暂无可用的规则分类，下载后可搜索并合并
-                    </ContextHelp>
-                  </Stack>
-                )}
               </Box>
               {libraryError && (
                 <Alert
                   severity="error"
                   sx={{ mt: 1 }}
-                  action={
-                    <Button
-                      onClick={() => {
-                        setLoadingLibrary(true);
-                        setReload((v) => v + 1);
-                      }}
-                    >
-                      重试
-                    </Button>
-                  }
+                  action={<Button onClick={refreshLibrary}>重试</Button>}
                 >
                   {tipText(libraryError)}
                 </Alert>
               )}
-              {!updating && downloadFailure && (
-                <Alert severity="error" sx={{ mt: 1 }}>
-                  {tipText(downloadFailure)}
-                </Alert>
-              )}
             </Box>
           )}
-          <Stack direction="row" className="export-toggles">
-            <Stack direction="row" sx={{ alignItems: "center" }}>
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={suffix}
-                    onChange={(_, checked) => {
-                      setSuffix(checked);
-                      setExcluded(new Set());
-                      setPage(0);
-                    }}
-                  />
-                }
-                label={
-                  <Typography variant="body2">
-                    观察域名使用 DOMAIN-SUFFIX
-                  </Typography>
-                }
-              />
-              <ContextHelp
-                label="查看 DOMAIN-SUFFIX 提示"
-                className="export-hint"
-                warning={suffix}
-              >
-                {suffix ? `${suffixWarning} ${suffixHelp}` : suffixHelp}
-              </ContextHelp>
-            </Stack>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={listOnly}
-                  disabled={format !== "clash"}
-                  onChange={(_, checked) => setListOnly(checked)}
-                />
-              }
-              label={
-                <Typography variant="body2">
-                  只输出规则列表（不含 rules:）
-                </Typography>
-              }
-            />
-          </Stack>
         </Collapse>
         {error && (
           <Alert
@@ -1012,18 +926,60 @@ export default function ExportDialog(p: Props) {
               </IconButton>
             )}
           </Box>
-          {result && !error && (
-            <Stack direction="row" className="export-summary">
-              <Chip label={`重复或覆盖 ${result.duplicate_or_covered} 条`} />
-              <Chip
-                label={`${draft !== undefined && draft !== result.content ? "原预览" : "最终导出"} ${result.final_rules} 条`}
-                color="primary"
+          <Stack direction="row" className="export-summary">
+            <Stack direction="row" sx={{ alignItems: "center" }}>
+              <FormControlLabel
+                className="suffix-option"
+                sx={{
+                  borderColor: suffix ? "primary.main" : "divider",
+                  bgcolor: suffix ? "action.selected" : "transparent",
+                  color: suffix ? "primary.main" : "text.primary",
+                  "&:hover": { bgcolor: "action.hover" },
+                }}
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={suffix}
+                    onChange={(_, checked) => {
+                      setSuffix(checked);
+                      setExcluded(new Set());
+                      setPage(0);
+                    }}
+                  />
+                }
+                label={
+                  <Typography variant="body2">
+                    域名范围使用 DOMAIN-SUFFIX
+                  </Typography>
+                }
               />
+              <ContextHelp
+                label="查看 DOMAIN-SUFFIX 提示"
+                className="export-hint"
+                warning={suffix}
+              >
+                {suffix ? suffixWarning + " " + suffixHelp : suffixHelp}
+              </ContextHelp>
             </Stack>
-          )}
-        </Box>
-        <Box sx={{ height: 3, flexShrink: 0 }}>
-          {loading && <LinearProgress aria-label="正在计算预览" />}
+            {result && !error && (
+              <Stack direction="row" className="preview-counts">
+                <Chip
+                  label={`重复或覆盖 ${emptySelection ? 0 : result.duplicate_or_covered} 条`}
+                />
+                <Chip
+                  label={
+                    (draft !== undefined && draft !== result.content
+                      ? "原预览"
+                      : "最终导出") +
+                    " " +
+                    (emptySelection ? 0 : result.final_rules) +
+                    " 条"
+                  }
+                  color="primary"
+                />
+              </Stack>
+            )}
+          </Stack>
         </Box>
         {!result && (
           <Stack
@@ -1046,7 +1002,7 @@ export default function ExportDialog(p: Props) {
             role="tabpanel"
             id="export-entries"
             aria-labelledby="export-entries-tab"
-            className="preview-panel"
+            className="preview-panel motion-panel"
             aria-busy={loading}
             onKeyDown={(event) =>
               selectAllInList(event, () => {
@@ -1128,7 +1084,6 @@ export default function ExportDialog(p: Props) {
                     return (
                       <TableRow
                         key={key}
-                        hover={currentScope}
                         className="preview-row"
                         data-selectable={currentScope}
                         data-selected={!excluded.has(key)}
@@ -1158,7 +1113,13 @@ export default function ExportDialog(p: Props) {
                           />
                         </TableCell>
                         <TableCell sx={{ overflowWrap: "anywhere" }}>
-                          <code>{key}</code>
+                          <ButtonBase
+                            className="preview-entry"
+                            tabIndex={-1}
+                            disabled={!currentScope}
+                          >
+                            <code>{key}</code>
+                          </ButtonBase>
                           {entry.risk && (
                             <Typography
                               color="warning.main"
@@ -1193,7 +1154,11 @@ export default function ExportDialog(p: Props) {
                               )
                               .join("；")}
                           </Typography>
-                          {entry.covered_by && (
+                          <Collapse
+                            in={!!entry.covered_by && !emptySelection}
+                            mountOnEnter
+                            unmountOnExit
+                          >
                             <Typography
                               variant="caption"
                               color="text.secondary"
@@ -1201,7 +1166,7 @@ export default function ExportDialog(p: Props) {
                               由 {entry.covered_by}{" "}
                               覆盖，不重复输出。取消上层规则后会恢复
                             </Typography>
-                          )}
+                          </Collapse>
                         </TableCell>
                       </TableRow>
                     );
@@ -1236,7 +1201,8 @@ export default function ExportDialog(p: Props) {
             role="tabpanel"
             id="export-content"
             aria-labelledby="export-content-tab"
-            className="preview-panel"
+            aria-busy={loading}
+            className="preview-panel motion-panel"
           >
             {manualCopy ? (
               <>
@@ -1293,7 +1259,25 @@ export default function ExportDialog(p: Props) {
       <DialogActions
         className="export-actions"
         disableSpacing
-        sx={{ px: 2, py: 1.25, flexWrap: "wrap", gap: 0.5 }}
+        aria-busy={loading || verifying}
+        sx={{
+          px: 2,
+          py: 1.25,
+          flexWrap: "wrap",
+          gap: 0.5,
+          // A transient revalidation disables the actions without flashing gray.
+          ...(valid &&
+            !fresh && {
+              "& .export-copy-action.Mui-disabled": { color: "primary.main" },
+              ...(validFilename && {
+                "& > .MuiButton-text.Mui-disabled": { color: "primary.main" },
+                "& .MuiButton-contained.Mui-disabled": {
+                  bgcolor: "primary.main",
+                  color: "primary.contrastText",
+                },
+              }),
+            }),
+        }}
       >
         {result?.attribution && (
           <Button
@@ -1353,6 +1337,44 @@ export default function ExportDialog(p: Props) {
           </Button>
         </Box>
       </DialogActions>
+      {menu && (
+        <ExportPopover key={menu.kind} menu={menu} onClose={closeMenu}>
+          {menu.kind === "clash" ? (
+            <ButtonBase
+              component="label"
+              role="presentation"
+              tabIndex={-1}
+              className="clash-options"
+              sx={{
+                "&:hover": { bgcolor: "action.hover" },
+                "&:active": { bgcolor: "action.selected" },
+              }}
+            >
+              <Checkbox
+                size="small"
+                disableRipple
+                checked={listOnly}
+                onChange={(_, checked) => setListOnly(checked)}
+              />
+              <Typography component="span" variant="body2">
+                只输出规则列表（不含 rules:）
+              </Typography>
+            </ButtonBase>
+          ) : (
+            <RuleDownloads
+              sources={sources}
+              loading={loadingLibrary}
+              error={libraryError}
+              updates={updates}
+              onRetry={refreshLibrary}
+              onClose={() => {
+                menu.anchor.focus({ preventScroll: true });
+                closeMenu();
+              }}
+            />
+          )}
+        </ExportPopover>
+      )}
     </Dialog>
   );
 }

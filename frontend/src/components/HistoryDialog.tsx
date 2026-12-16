@@ -17,11 +17,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import {
-  CloseRounded,
-  DeleteOutlineRounded,
-  RefreshRounded,
-} from "@mui/icons-material";
+import { CloseRounded, DeleteOutlineRounded } from "@mui/icons-material";
 import useRangeSelection from "../hooks/useRangeSelection";
 import { selectAllInList } from "../utils/selection";
 import type { HistoryDeletion, HistoryPage, ScanTask } from "../types";
@@ -35,7 +31,7 @@ import {
   tipText,
 } from "../utils/format";
 import { scanTargetLabel } from "../utils/scanAddress";
-import "../styles/history-v2.css";
+import "../styles/history.css";
 
 const pageSize = 30;
 const emptyHistory: HistoryPage = { items: [], total: 0, finished_count: 0 };
@@ -59,7 +55,6 @@ export default function HistoryDialog(p: Props) {
   const [search, setSearch] = useState("");
   const query = search.trim();
   const [page, setPage] = useState(0);
-  const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,13 +98,19 @@ export default function HistoryDialog(p: Props) {
     };
   }, []);
   useEffect(() => {
-    if (p.open === false) return;
+    if (p.open === false || confirmOpen) return;
     const controller = new AbortController();
     const { signal } = controller;
     setLoading(true);
 
+    let pending = false;
+    let timer: ReturnType<typeof setTimeout>;
     async function fetchHistory() {
+      if (pending || signal.aborted || document.hidden) return;
+      clearTimeout(timer);
+      pending = true;
       requestedQuery.current = query;
+      let nextPoll = 5000;
       try {
         const history = await api<HistoryPage>(
           `/scans/history?limit=${pageSize}&offset=${page * pageSize}&q=${encodeURIComponent(query)}`,
@@ -119,25 +120,47 @@ export default function HistoryDialog(p: Props) {
         );
         if (signal.aborted) return;
         const lastPage = Math.max(0, Math.ceil(history.total / pageSize) - 1);
+        if (history.items.some(active)) nextPoll = 1200;
         if (page > lastPage) setPage(lastPage);
-        else setResult({ history, query, page });
+        else {
+          setResult({ history, query, page });
+          // Only a complete response can invalidate selections on other pages.
+          if (!query && history.total === history.items.length) {
+            const available = new Set(history.items.map((item) => item.id));
+            setSelected((previous) => {
+              const remaining = [...previous].filter((id) => available.has(id));
+              return remaining.length === previous.size
+                ? previous
+                : new Set(remaining);
+            });
+          }
+        }
         setError("");
       } catch (e) {
         if (!signal.aborted) setError(errorMessage(e));
       } finally {
-        if (!signal.aborted) setLoading(false);
+        pending = false;
+        if (!signal.aborted) {
+          setLoading(false);
+          timer = setTimeout(fetchHistory, nextPoll);
+        }
       }
     }
 
-    const timer = setTimeout(
+    // Background refresh keeps the current scroll position and never shows a progress bar.
+    window.addEventListener("focus", fetchHistory);
+    document.addEventListener("visibilitychange", fetchHistory);
+    timer = setTimeout(
       () => void fetchHistory(),
       query === requestedQuery.current ? 0 : 140,
     );
     return () => {
       clearTimeout(timer);
       controller.abort();
+      window.removeEventListener("focus", fetchHistory);
+      document.removeEventListener("visibilitychange", fetchHistory);
     };
-  }, [page, query, refresh, p.open]);
+  }, [page, query, p.open, confirmOpen]);
   useEffect(() => {
     if (p.open === false) return;
     setShowProgress(false);
@@ -180,7 +203,6 @@ export default function HistoryDialog(p: Props) {
       setSelected(new Set());
       p.onDeleted?.(result);
       p.notify?.(`已删除 ${result.deleted} 条历史`);
-      setRefresh((count) => count + 1);
     } catch (e) {
       if (mounted.current) setDeletionError(errorMessage(e));
     } finally {
@@ -205,13 +227,6 @@ export default function HistoryDialog(p: Props) {
           className="dialog-heading history-title"
         >
           <span id="history-title">扫描历史</span>
-          <IconButton
-            aria-label="刷新历史"
-            onClick={() => setRefresh((count) => count + 1)}
-            disabled={loading || busy}
-          >
-            <RefreshRounded />
-          </IconButton>
           <IconButton
             aria-label="关闭历史"
             onClick={p.onClose}
@@ -281,7 +296,7 @@ export default function HistoryDialog(p: Props) {
                   const selectable = !active(t) && !busy;
                   return (
                     <Box
-                      className="history-record"
+                      className="history-record motion-row"
                       key={t.id}
                       sx={{
                         border: 1,
@@ -333,7 +348,11 @@ export default function HistoryDialog(p: Props) {
                         >
                           <Chip
                             component="span"
-                            label={statusNames[t.status] || t.status}
+                            label={
+                              t.status === "running" && t.recording_paused
+                                ? "记录已暂停"
+                                : statusNames[t.status] || t.status
+                            }
                             color={completed ? "primary" : "default"}
                             variant={completed ? "filled" : "outlined"}
                           />
@@ -348,14 +367,6 @@ export default function HistoryDialog(p: Props) {
                           <Typography variant="caption" color="text.secondary">
                             {`${modeNames[t.options.mode]} · ${t.domain_count} 个域名 · ${t.request_count} 条请求`}
                           </Typography>
-                          {t.recommended_category && (
-                            <Chip
-                              component="span"
-                              label={t.recommended_category}
-                              color="secondary"
-                              variant="outlined"
-                            />
-                          )}
                         </span>
                       </ButtonBase>
                       <IconButton
@@ -401,10 +412,7 @@ export default function HistoryDialog(p: Props) {
             page={result?.page ?? 0}
             rowsPerPage={pageSize}
             rowsPerPageOptions={[pageSize]}
-            onPageChange={(_, value) => {
-              if (value !== page) setPage(value);
-              else if (!loading) setRefresh((count) => count + 1);
-            }}
+            onPageChange={(_, value) => setPage(value)}
             labelDisplayedRows={({ from, to, count }) =>
               `${from}–${to} / ${count}`
             }

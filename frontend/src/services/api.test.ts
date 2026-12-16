@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { APP_VERSION } from "../version";
 import { download } from "./api";
 afterEach(() => {
   delete window.castoriceDesktop;
@@ -17,7 +18,7 @@ test("desktop saves through authenticated local API and returns real destination
     });
   vi.stubGlobal("fetch", fetcher);
   window.castoriceDesktop = {
-    version: "v1.1",
+    version: APP_VERSION,
     dataDir: "C:\\App\\data",
     exportDir: "C:\\App\\exports",
   };
@@ -42,7 +43,11 @@ test("write failure reaches the caller without claiming success", async () => {
       json: async () => ({ error: { message: "disk full" } }),
     }),
   );
-  window.castoriceDesktop = { version: "v1.1", dataDir: "", exportDir: "" };
+  window.castoriceDesktop = {
+    version: APP_VERSION,
+    dataDir: "",
+    exportDir: "",
+  };
   await expect(
     download("rules: []", "rules.yaml", "text/yaml"),
   ).rejects.toThrow("disk full");

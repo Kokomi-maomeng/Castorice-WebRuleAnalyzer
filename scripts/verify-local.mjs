@@ -162,6 +162,8 @@ async function verify(name, fixturePort) {
     const target = page.getByRole('textbox', { name: '要分析的网站' });
     await target.waitFor();
     assert.equal(await target.inputValue(), '', 'Blank workspace');
+    assert.equal(await page.getByText(/从站点首页开始/).count(), 0);
+    assert.equal(await page.getByRole('button', {name:'开源规则库'}).innerText(), '开源规则库');
     await verifyModes(page);
     await target.fill('example.com');
     await target.press('Control+a');
@@ -187,11 +189,22 @@ async function verify(name, fixturePort) {
     }
     await target.fill('');
     await page.getByRole('button', { name: '软件设置' }).click();
+    const picker = page.getByRole('combobox', { name: '采集浏览器' });
+    await picker.waitFor();
+    if (await picker.isEnabled()) {
+      await picker.click();
+      await page.getByRole('option').nth(1).click();
+      assert.notEqual(await picker.innerText(), '自动选择');
+      await picker.click();
+      await page.getByRole('option', {name: '自动选择'}).click();
+      assert.equal(await picker.innerText(), '自动选择');
+    }
     await page.getByRole('spinbutton', { name: '每页最长观察 / 秒' }).fill('1');
     await page.getByRole('button', { name: '保存设置' }).click();
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
     await page.getByRole('button', { name: '软件设置' }).click();
     const settings = page.getByRole('dialog', { name: '软件设置' });
+    if (await picker.isEnabled()) assert.equal(await picker.innerText(), '自动选择');
     const theme = settings.getByRole('combobox', { name: '主题' });
     await theme.click();
     await page.getByRole('option', { name: '跟随系统' }).click();
@@ -280,6 +293,23 @@ async function verify(name, fixturePort) {
     assert(all.total > exact.total && exact.total > 0 && exact.items.every(({ hostname }) => hostname === 'scan.test'));
     assert(all.items.some(({ url }) => url === `http://scan.test:${fixturePort}/`), 'Scan started from the site root');
     assert(!JSON.stringify(await request(`/scans/${id}`)).includes('discard-this'), 'Pasted path did not enter the record');
+    const tabs = await page.getByRole('tablist', { name: '采集分析视图' }).getByRole('tab').allTextContents();
+    assert.deepEqual(tabs.map(label => label.replace(/\s*\(\d+\)$/, '')), ['抓取流程', '网络请求', '已访问页面', '运行日志']);
+    await page.getByRole('tab', { name: /已访问页面/ }).click();
+    const pages = page.getByRole('table', { name: '已访问页面' });
+    await pages.getByText('访问次数').waitFor();
+    assert.equal(await pages.locator('tbody tr').first().locator('td').last().innerText(), '1');
+    await page.getByRole('tab', { name: /网络请求/ }).click();
+    const widths = await page.locator('.request-filters > *').evaluateAll(fields => fields.map(field => field.clientWidth));
+    assert(widths[0] > widths[1] && widths[1] === widths[2] && widths[2] === widths[3], 'Request dropdowns leave room for the host');
+    const requestIndex = all.items.findIndex(item => item.url.endsWith('/api/data?token=fixture-secret'));
+    assert(requestIndex >= 0);
+    await page.locator('#analysis-requests tbody tr').nth(requestIndex).click();
+    const detail = page.getByRole('dialog', {name:'请求详情'});
+    await detail.getByText(all.items[requestIndex].url, {exact:true}).waitFor();
+    assert.equal(await detail.getByText(/任务 ID|URL（脱敏）/).count(), 0);
+    await detail.getByRole('button', {name:'关闭请求详情'}).click();
+    await page.getByRole('tab', { name: '抓取流程' }).click();
     const domainSort = page.getByRole('combobox', { name: '域名排序' });
     for (const choice of ['请求次数', '发现时间', '字母顺序']) {
       await domainSort.click();

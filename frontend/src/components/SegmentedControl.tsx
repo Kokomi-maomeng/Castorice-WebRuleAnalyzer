@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Box, Tooltip } from "@mui/material";
+import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import { alpha } from "@mui/material/styles";
 
 interface Option<T> {
@@ -7,6 +8,11 @@ interface Option<T> {
   label: string;
   hint?: string;
   disabled?: boolean;
+  disclosure?: {
+    expanded: boolean;
+    controls: string;
+    toggle: (anchor: HTMLInputElement) => void;
+  };
 }
 
 export default function SegmentedControl<T extends string>({
@@ -30,7 +36,7 @@ export default function SegmentedControl<T extends string>({
   const pinned = hint?.pinned;
   useEffect(() => {
     if (!pinned) return;
-    function dismissOutside(event: PointerEvent) {
+    function dismissOutside(event: Event) {
       if (
         event.target instanceof Node &&
         !group.current?.contains(event.target)
@@ -40,10 +46,15 @@ export default function SegmentedControl<T extends string>({
     function dismissOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") setHint(undefined);
     }
-    document.addEventListener("pointerdown", dismissOutside);
+    // Keyboard and accessibility activation can move focus or click without a pointer event.
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside, true);
+    document.addEventListener("click", dismissOutside, true);
     document.addEventListener("keydown", dismissOnEscape);
     return () => {
-      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside, true);
+      document.removeEventListener("click", dismissOutside, true);
       document.removeEventListener("keydown", dismissOnEscape);
     };
   }, [pinned]);
@@ -92,10 +103,43 @@ export default function SegmentedControl<T extends string>({
               value={option.value}
               checked={option.value === value}
               disabled={disabled || option.disabled}
-              aria-description={option.hint}
+              aria-description={
+                option.hint ??
+                (option.disclosure &&
+                  (option.disclosure.expanded
+                    ? "再次点击或按空格收起选项"
+                    : "选中后再次点击或按空格展开选项"))
+              }
+              aria-controls={option.disclosure?.controls}
+              onClick={
+                option.value === value && option.disclosure
+                  ? (event) => option.disclosure?.toggle(event.currentTarget)
+                  : undefined
+              }
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  option.value === value &&
+                  option.disclosure
+                ) {
+                  event.preventDefault();
+                  option.disclosure.toggle(event.currentTarget);
+                }
+              }}
               onChange={() => onChange(option.value)}
             />
-            <span>{option.label}</span>
+            <span
+              className={option.disclosure ? "segment-disclosure" : undefined}
+            >
+              {option.label}
+              {option.disclosure && (
+                <ExpandMoreRounded
+                  className="disclosure-arrow"
+                  data-expanded={option.disclosure.expanded}
+                  fontSize="small"
+                />
+              )}
+            </span>
           </label>
         );
         return option.hint ? (

@@ -54,7 +54,7 @@ function renderPanel(
         task={
           reportedCount === undefined
             ? undefined
-            : { domain_count: reportedCount, matches: [] }
+            : { domain_count: reportedCount }
         }
         excluded={excluded}
         onSelect={(hosts, selected) => {

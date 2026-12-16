@@ -18,6 +18,9 @@ import (
 const (
 	wmClose         = 0x0010
 	wmSize          = 0x0005
+	wmDisplayChange = 0x007e
+	wmDPIChanged    = 0x02e0
+	wmEndSession    = 0x0016
 	wmSettingChange = 0x001A
 	wmThemeChanged  = 0x031A
 	wmNCDestroy     = 0x0082
@@ -74,6 +77,7 @@ type monitorInfo struct {
 	Size          uint32
 	Monitor, Work windowRect
 	Flags         uint32
+	Device        [32]uint16
 }
 type windowCreation struct {
 	Params, Instance, Menu, Parent uintptr
@@ -95,13 +99,16 @@ type windowsFrame struct {
 	closeTimer         *time.Timer
 	closeStarted       time.Time
 	systemTheme        string
+	statePath          string
 }
 
 // The pinned WebView2 wrapper creates and shows its HWND in one call. Attach
 // the frame to that exact window on the worker's own thread before ShowWindow.
 // Let ShowWindow run normally so WebView2 initializes against a visible parent.
-func newWindowsFrame(options webview2.WebViewOptions) (*windowsFrame, error) {
-	frame := &windowsFrame{}
+func newWindowsFrame(options webview2.WebViewOptions, statePath string) (*windowsFrame, error) {
+	state := loadWindowState(statePath)
+	bounds := state.startupBounds()
+	frame := &windowsFrame{statePath: statePath}
 	frame.subclass = windows.NewCallback(frame.windowProc)
 	const whCBT, hcbtCreateWnd = 5, 3
 	callback := windows.NewCallback(func(code int32, hwnd, data uintptr) uintptr {
@@ -110,6 +117,13 @@ func newWindowsFrame(options webview2.WebViewOptions) (*windowsFrame, error) {
 			if creation != nil && creation.Parent == 0 &&
 				windows.UTF16PtrToString(creation.Title) == options.WindowOptions.Title {
 				creation.Style |= 0x02000000 // WS_CLIPCHILDREN
+				if bounds.Right > bounds.Left {
+					creation.X, creation.Y = bounds.Left, bounds.Top
+					creation.Width, creation.Height = bounds.Right-bounds.Left, bounds.Bottom-bounds.Top
+				}
+				if state.Maximized {
+					creation.Style |= 0x01000000 // WS_MAXIMIZE
+				}
 				if ok, _, _ := setSubclass.Call(hwnd, frame.subclass, 1, 0); ok != 0 {
 					frame.hwnd = hwnd
 				}
@@ -132,6 +146,9 @@ func newWindowsFrame(options webview2.WebViewOptions) (*windowsFrame, error) {
 		return nil, errors.New("无法在显示前初始化桌面窗口栏")
 	}
 	frame.view = view
+	if zoomed, _, _ := isZoomed.Call(frame.hwnd); state.Maximized && zoomed == 0 {
+		showWindow.Call(frame.hwnd, swMaximize)
+	}
 	return frame, nil
 }
 
@@ -166,6 +183,11 @@ func (f *windowsFrame) command(action string) {
 		postMessage.Call(f.hwnd, wmClose, 0, 0)
 	case "ready":
 		f.refreshSystemTheme()
+		if minimized, _, _ := isIconic.Call(f.hwnd); minimized == 0 {
+			zoomed, _, _ := isZoomed.Call(f.hwnd)
+			f.maximized = zoomed != 0
+		}
+		f.publishMaximized()
 	case "move":
 		var point windowPoint
 		if ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&point))); ok != 0 {
@@ -189,10 +211,8 @@ func (f *windowsFrame) windowProc(hwnd, message, wp, lp, id, data uintptr) uintp
 		if zoomed, _, _ := isZoomed.Call(hwnd); zoomed != 0 {
 			// The maximized bounding box includes a resize border beyond the
 			// monitor work area. Keep the WebView and its controls inside it.
-			var area monitorInfo
-			area.Size = uint32(unsafe.Sizeof(area))
 			monitor, _, _ := getMonitor.Call(uintptr(unsafe.Pointer(client)), 2) // MONITOR_DEFAULTTONEAREST
-			if ok, _, _ := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&area))); ok != 0 {
+			if area, ok := displayInfo(monitor); ok {
 				client.Left = max(client.Left, area.Work.Left)
 				client.Top = max(client.Top, area.Work.Top)
 				client.Right = min(client.Right, area.Work.Right)
@@ -216,20 +236,35 @@ func (f *windowsFrame) windowProc(hwnd, message, wp, lp, id, data uintptr) uintp
 		return result
 	case wmSize:
 		result := next()
-		if wp != 1 && f.view != nil { // SIZE_MINIMIZED keeps the prior state.
+		if wp != 1 { // SIZE_MINIMIZED keeps the prior state.
 			now := wp == 2
 			if now != f.maximized {
 				f.maximized = now
-				f.view.Eval("window.dispatchEvent(new CustomEvent('castorice-window-state', {detail: " + strconv.FormatBool(now) + "}));")
+				f.publishMaximized()
 			}
 		}
 		return result
-	case wmSettingChange, wmThemeChanged:
+	case wmDPIChanged:
+		if lp != 0 {
+			f.fitWindow(*windowMessageData[windowRect](lp))
+		}
+	case wmSettingChange, wmThemeChanged, wmDisplayChange:
+		if message == wmDisplayChange || (message == wmSettingChange && wp == 0x002F) {
+			var rect windowRect
+			if ok, _, _ := getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); ok != 0 {
+				f.fitWindow(rect)
+			}
+		}
 		f.refreshSystemTheme()
+	case wmEndSession:
+		if wp != 0 && !f.closing {
+			f.savePlacement()
+		}
 	case wmClose:
 		if f.closing {
 			return 0
 		}
+		f.savePlacement()
 		minimized, _, _ := isIconic.Call(hwnd)
 		visible, _, _ := isWindowVisible.Call(hwnd)
 		if visible != 0 && minimized == 0 && f.view != nil && windowAnimationsEnabled() {
@@ -272,6 +307,12 @@ func (f *windowsFrame) windowProc(hwnd, message, wp, lp, id, data uintptr) uintp
 		removeSubclass.Call(hwnd, f.subclass, id)
 	}
 	return next()
+}
+
+func (f *windowsFrame) publishMaximized() {
+	if f.view != nil {
+		f.view.Eval("window.dispatchEvent(new CustomEvent('castorice-window-state', {detail: " + strconv.FormatBool(f.maximized) + "}));")
+	}
 }
 
 func windowsSystemTheme() string {

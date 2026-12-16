@@ -100,8 +100,9 @@ export default function PageFind({
   }
 
   useEffect(() => {
-    if (request) show();
-    // Each title-bar click is a separate request to open or refocus.
+    if (!request) return;
+    if (open) close();
+    else show();
   }, [request]);
 
   useEffect(() => {

@@ -13,12 +13,33 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/rules"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
 )
+
+func testDLCArchive(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var archive bytes.Buffer
+	zipped := gzip.NewWriter(&archive)
+	tarball := tar.NewWriter(zipped)
+	for name, text := range files {
+		if err := tarball.WriteHeader(&tar.Header{Name: "snapshot/data/" + name, Mode: 0600, Size: int64(len(text))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(tarball, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tarball.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zipped.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return archive.Bytes()
+}
 
 func TestV2flyConversionFailureKeepsLastSnapshot(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
@@ -32,29 +53,13 @@ func TestV2flyConversionFailureKeepsLastSnapshot(t *testing.T) {
 	if err = store.SaveSource(source, []model.RuleCategory{old}, true); err != nil {
 		t.Fatal(err)
 	}
-	var archive bytes.Buffer
-	zipped := gzip.NewWriter(&archive)
-	tarball := tar.NewWriter(zipped)
-	for name, text := range map[string]string{"app": "replacement.example.net\n", "broken": "include:missing-file\n"} {
-		if err = tarball.WriteHeader(&tar.Header{Name: "snapshot/data/" + name, Mode: 0600, Size: int64(len(text))}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = io.WriteString(tarball, text); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err = tarball.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err = zipped.Close(); err != nil {
-		t.Fatal(err)
-	}
+	archive := testDLCArchive(t, map[string]string{"app": "replacement.example.net\n", "broken": "include:missing-file\n"})
 	client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "api.github.com" {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`[{"sha":"newer"}]`))}, nil
 		}
 		if req.URL.Host == "codeload.github.com" {
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(archive.Bytes()))}, nil
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(archive))}, nil
 		}
 		return nil, errors.New("unexpected host")
 	})}
@@ -96,7 +101,129 @@ func sourceForTest(t *testing.T, m *rules.Manager, id string) model.RuleSource {
 	return sources[i]
 }
 
-func TestPreferencesDuringAnotherSourceUpdate(t *testing.T) {
+func TestManualCheckDoesNotDownloadOrReplaceSnapshot(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	// A pre-upgrade auto-update preference must not schedule any activity.
+	if _, err = store.DB.Exec(`INSERT INTO rule_sources VALUES('v2fly','{"id":"v2fly","auto_update":true,"version":"one","category_count":1,"loaded_count":1,"updated_at":"2026-01-01T00:00:00Z","status":"ready"}')`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	version := "one"
+	calls := 0
+	client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if !strings.Contains(req.URL.Path, "/commits") {
+			t.Fatalf("unexpected download: %s", req.URL.Path)
+		}
+		if version == "offline" {
+			return nil, errors.New("offline")
+		}
+		body := `[{"sha":"` + version + `","commit":{"committer":{"date":"2026-01-02T00:00:00Z"}}}]`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	m, err := rules.NewManager(store, rules.WithHTTPClient(client))
+	if err != nil || calls != 0 {
+		t.Fatal(err, calls)
+	}
+	before := sourceForTest(t, m, "v2fly")
+	if err = m.Sync(ctx, "v2fly"); err != nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	same := sourceForTest(t, m, "v2fly")
+	if same.RemoteVersion != "one" || same.RemoteUpdatedAt == nil || !same.UpdatedAt.Equal(*before.UpdatedAt) {
+		t.Fatal("unchanged source was rewritten", same)
+	}
+	version = "two"
+	checked, err := m.Check(ctx, "v2fly")
+	if err != nil || checked.Version != "one" || checked.RemoteVersion != "two" || checked.CheckedAt == nil || !checked.RemoteUpdatedAt.After(*checked.UpdatedAt) || calls != 2 {
+		t.Fatal("check modified snapshot", checked, err)
+	}
+	m, err = rules.NewManager(store, rules.WithHTTPClient(client))
+	if err != nil || sourceForTest(t, m, "v2fly").RemoteVersion != "two" {
+		t.Fatal("version not saved", err)
+	}
+	version = "offline"
+	checked, err = m.Check(ctx, "v2fly")
+	if err == nil || checked.Error == "" || checked.Version != "one" || checked.RemoteVersion != "" || checked.RemoteUpdatedAt != nil {
+		t.Fatal("failed check left stale metadata", checked)
+	}
+	if _, err = m.Check(ctx, "unknown"); err == nil {
+		t.Fatal("unknown source accepted")
+	}
+}
+
+func TestDownloadUsesCheckedSourceAndLeavesUnchangedFilesAlone(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	version := "one"
+	var downloads, licenses int
+	client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+		var body io.Reader
+		switch req.URL.Host {
+		case "api.github.com":
+			body = strings.NewReader(`[{"sha":"` + version + `","commit":{"committer":{"date":"2026-03-01T10:00:00Z"}}}]`)
+		case "codeload.github.com":
+			if !strings.HasSuffix(req.URL.Path, "/"+version) {
+				t.Fatal("unversioned snapshot", req.URL)
+			}
+			downloads++
+			body = bytes.NewReader(testDLCArchive(t, map[string]string{"app": version + ".example.com\n"}))
+		case "raw.githubusercontent.com":
+			licenses++
+			body = strings.NewReader("MIT License\nPermission is hereby granted")
+		default:
+			t.Fatal("unexpected host", req.URL.Host)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(body)}, nil
+	})}
+	m, err := rules.NewManager(store, rules.WithHTTPClient(client))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Sync(ctx, "v2fly"); err != nil {
+		t.Fatal(err)
+	}
+	first := sourceForTest(t, m, "v2fly")
+	if first.Version != "one" || first.UpdatedAt == nil || first.RemoteUpdatedAt == nil {
+		t.Fatal(first)
+	}
+	version = "two"
+	checked, err := m.Check(ctx, "v2fly")
+	if err != nil || checked.RemoteVersion != "two" || !checked.UpdatedAt.Equal(*first.UpdatedAt) || downloads != 1 || licenses != 1 {
+		t.Fatal("check downloaded or wrote data", err, checked)
+	}
+	before, _ := m.Category("v2fly:app")
+	if before.Raw != "one.example.com\n" {
+		t.Fatal(before)
+	}
+	for i := 0; i < 2; i++ {
+		if err = m.Sync(ctx, "v2fly"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, _ := m.Category("v2fly:app")
+	if after.Raw != "two.example.com\n" || downloads != 2 || licenses != 2 {
+		t.Fatal("unexpected file requests", after, downloads, licenses)
+	}
+	reloaded, err := rules.NewManager(store, rules.WithHTTPClient(client))
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := sourceForTest(t, reloaded, "v2fly")
+	if last.Version != "two" || last.Version != last.RemoteVersion || last.Error != "" || last.UpdatedAt == nil || last.UpdatedAt.Before(*first.UpdatedAt) {
+		t.Fatal(last)
+	}
+}
+
+func TestCheckCannotRaceDownload(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -115,34 +242,14 @@ func TestPreferencesDuringAnotherSourceUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = m.SetAutoUpdate("blackmatrix7", true); err != nil {
-		t.Fatal(err)
-	}
 	done := make(chan error, 1)
 	go func() { done <- m.Sync(context.Background(), "blackmatrix7") }()
 	<-started
-	first := m.SetAutoUpdate("v2fly", true)
-	second := m.SetAutoUpdate("blackmatrix7", false)
+	_, checkErr := m.Check(context.Background(), "v2fly")
+	clearErr := m.Clear()
 	close(resume)
-	if err = <-done; err != nil {
-		t.Fatal(err)
-	}
-	if first != nil || second != nil {
-		t.Fatal("preferences blocked by download", first, second)
-	}
-	for _, s := range m.Sources() {
-		if s.ID == "blackmatrix7" && s.AutoUpdate || s.ID == "v2fly" && !s.AutoUpdate {
-			t.Fatal("download overwrote preference", s)
-		}
-	}
-	reloaded, err := rules.NewManager(store)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range reloaded.Sources() {
-		if s.ID == "blackmatrix7" && s.AutoUpdate || s.ID == "v2fly" && !s.AutoUpdate {
-			t.Fatal("preference not persisted", s)
-		}
+	if err = <-done; err != nil || checkErr == nil || clearErr == nil {
+		t.Fatal(err, checkErr, clearErr)
 	}
 }
 
@@ -176,7 +283,7 @@ func (u *upstream) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 }
 
-func TestAutoUpdateRawAndAtomicOfflineRecovery(t *testing.T) {
+func TestArchivedDownloadAndIncompleteCacheRecovery(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -188,28 +295,12 @@ func TestAutoUpdateRawAndAtomicOfflineRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = manager.SetAutoUpdate("blackmatrix7", true); err != nil {
+	if err = manager.Sync(context.Background(), "blackmatrix7"); err != nil {
 		t.Fatal(err)
 	}
-	manager, err = rules.NewManager(store, rules.WithHTTPClient(client))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !sourceForTest(t, manager, "blackmatrix7").AutoUpdate {
-		t.Fatal("preference not persisted")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { manager.Run(ctx); close(done) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for sourceForTest(t, manager, "blackmatrix7").Status != "ready" && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	cancel()
-	<-done
 	source := sourceForTest(t, manager, "blackmatrix7")
 	if source.Status != "ready" || source.LoadedCount != 2 || source.CheckedAt == nil {
-		t.Fatalf("auto initialization failed: %+v", source)
+		t.Fatalf("initial download failed: %+v", source)
 	}
 	facebook, ok := manager.Category("blackmatrix7:Facebook")
 	if !ok || !strings.Contains(facebook.Raw, "IP-CIDR,1.2.3.0/24") || facebook.RuleCount != 1 || facebook.Broad {
@@ -218,9 +309,23 @@ func TestAutoUpdateRawAndAtomicOfflineRecovery(t *testing.T) {
 	transport.mu.Lock()
 	transport.version = "snapshot2"
 	transport.mu.Unlock()
-	checked, err := manager.Check(context.Background(), source.ID)
-	if err != nil || checked.RemoteVersion != "snapshot2" || checked.Version != "snapshot1" {
-		t.Fatal("update check changed active snapshot", checked, err)
+	if _, err = manager.Check(context.Background(), source.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = manager.Sync(context.Background(), source.ID); err != nil {
+		t.Fatal(err)
+	}
+	if sourceForTest(t, manager, source.ID).Version != "snapshot1" || transport.rawDownloads != 2 {
+		t.Fatal("archived source redownloaded")
+	}
+	// An incomplete legacy snapshot is repairable even when the upstream has retired.
+	source.LoadedCount = 1
+	if err = store.SaveSource(source, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	manager, err = rules.NewManager(store, rules.WithHTTPClient(client))
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err = manager.Sync(context.Background(), source.ID); err != nil {
 		t.Fatal(err)
@@ -236,25 +341,15 @@ func TestAutoUpdateRawAndAtomicOfflineRecovery(t *testing.T) {
 	if workbench.Rules[0].Origins[0].Version != "snapshot2" {
 		t.Fatal("reused blob has old provenance")
 	}
-	if err = manager.Sync(context.Background(), source.ID); err == nil {
-		t.Fatal("offline update succeeded")
-	}
-	cached, _ := manager.Category(facebook.ID)
-	if !strings.Contains(cached.Raw, "snapshot2") || sourceForTest(t, manager, "blackmatrix7").Status != "cached" {
-		t.Fatal("failed update destroyed latest snapshot")
-	}
-	if err = manager.SetAutoUpdate(source.ID, false); err != nil {
-		t.Fatal(err)
+	if err = manager.Sync(context.Background(), source.ID); err != nil {
+		t.Fatal("archived source contacted the network", err)
 	}
 	reloaded, err := rules.NewManager(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sourceForTest(t, reloaded, "blackmatrix7").AutoUpdate {
-		t.Fatal("disable not persisted")
-	}
-	if err = reloaded.SetAutoUpdate("unknown", true); err == nil {
-		t.Fatal("unknown source accepted")
+	if cached, ok := reloaded.Category(facebook.ID); !ok || !strings.Contains(cached.Raw, "snapshot2") {
+		t.Fatal("missing snapshot after restart")
 	}
 }
 

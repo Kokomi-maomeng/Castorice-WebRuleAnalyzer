@@ -5,12 +5,13 @@ RUN cd frontend && npm ci --no-audit --no-fund
 COPY frontend/ frontend/
 COPY scripts/clean-frontend.mjs scripts/clean-frontend.mjs
 COPY scripts/prepare-frontend.mjs scripts/sync-version.mjs scripts/compress-frontend.mjs scripts/
-COPY VERSION VERSION
+COPY VERSION README.md SECURITY.md ./
+COPY docs/README.md docs/用户运行说明.md docs/TEST-REPORT.md docs/
 COPY backend/internal/model/version.go backend/internal/model/version.go
 COPY backend/cmd/castorice/winres/winres.json backend/cmd/castorice/winres/winres.json
 RUN cd frontend && npm run build
 
-FROM golang:1.26.11-bookworm AS backend
+FROM golang:1.26.12-bookworm AS backend
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download

@@ -12,6 +12,21 @@ function update(file, content) {
   if (check) throw new Error('Version drift: ' + file);
   fs.writeFileSync(target, content);
 }
+// Keep active documentation in sync without changing historical release entries.
+for (const file of ['README.md', 'docs/README.md', 'docs/用户运行说明.md', 'docs/TEST-REPORT.md', 'SECURITY.md']) {
+  const previous = fs.readFileSync(path.join(root, file), 'utf8');
+  const pattern = file === 'SECURITY.md'
+    ? /^(当前支持的稳定版为 \[)v\d+\.\d+(?:\.\d+)?/m
+    : /^(# (?:Castorice-WebRuleAnalyzer )?)v\d+\.\d+(?:\.\d+)?/;
+  if (!pattern.test(previous)) throw new Error('Missing version heading: ' + file);
+  update(file, previous.replace(pattern, '$1' + tag));
+}
+if (check) {
+  const entries = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').match(/^## v[\d.]+/gm) || [];
+  const current = '## ' + tag;
+  if (entries[0] !== current || entries.filter(line => line === current).length !== 1)
+    throw new Error('Missing or duplicate current release in CHANGELOG.md');
+}
 function json(file, mutate) {
   const obj = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
   mutate(obj); update(file, JSON.stringify(obj, null, 2) + '\n');

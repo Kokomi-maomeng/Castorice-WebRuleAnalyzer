@@ -247,18 +247,6 @@ func (s *Store) SaveTheme(theme string) error {
 	return err
 }
 
-// UpdateMatch updates only a saved task; a concurrent deletion must stay deleted.
-func (s *Store) UpdateMatch(task model.ScanTask) error {
-	result, err := s.DB.Exec(`UPDATE scans SET payload=? WHERE id=? AND status NOT IN ('starting','running','stopping')`, data(task), task.ID)
-	if err != nil {
-		return err
-	}
-	rows, err := result.RowsAffected()
-	if err == nil && rows == 0 {
-		return sql.ErrNoRows
-	}
-	return err
-}
 func (s *Store) RuleSources() ([]model.RuleSource, error) {
 	return queryJSON[model.RuleSource](s.DB, `SELECT payload FROM rule_sources ORDER BY id`)
 }

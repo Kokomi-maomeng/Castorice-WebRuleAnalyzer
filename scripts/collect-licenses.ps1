@@ -15,7 +15,7 @@ function Add-LicenseDirectory([string]$Component,[string]$Directory) {
         [void]$text.AppendLine([IO.File]::ReadAllText($licenseFile.FullName))
     }
 }
-$goRoot=& go env GOROOT
+$goRoot=& go -C (Join-Path $projectRoot 'backend') env GOROOT
 if($LASTEXITCODE -ne 0){throw 'go env failed'}
 Add-LicenseDirectory 'Go standard library' $goRoot
 Push-Location (Join-Path $projectRoot 'backend')

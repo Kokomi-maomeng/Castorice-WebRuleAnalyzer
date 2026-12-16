@@ -203,6 +203,22 @@ func TestNestedSuffixCoverageAndBoundary(t *testing.T) {
 	}
 }
 
+func TestUncheckedChildRetainsCoverageWithoutCountingIt(t *testing.T) {
+	j := job()
+	j.Mode = "merged"
+	j.Excluded = []string{"DOMAIN,api.example.com"}
+	c := cat(model.RuleEntry{Type: model.Suffix, Value: "example.com"})
+	out, err := Build(j, domainRecords("api.example.com"), []model.RuleCategory{c})
+	if err != nil || out.DuplicateOrCovered != 0 || out.FinalRules != 1 || len(out.Entries) != 2 {
+		t.Fatal("unexpected totals", err, out)
+	}
+	for _, entry := range out.Entries {
+		if entry.Type == model.Domain && (entry.Selected || entry.CoveredBy != "DOMAIN-SUFFIX,example.com") {
+			t.Fatalf("unexpected preview entry: %+v", entry)
+		}
+	}
+}
+
 func TestLargeExportRetainsAllEntries(t *testing.T) {
 	entries := make([]model.RuleEntry, 30000)
 	for i := range entries {

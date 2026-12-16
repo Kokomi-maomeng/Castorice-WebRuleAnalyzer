@@ -18,6 +18,11 @@ import (
 
 const browserClosed = "browser_closed"
 
+type routeVisits struct {
+	location observedPage
+	count    int
+}
+
 func runInteractive(scanCtx context.Context, r *runtimeTask, proxy *security.GuardProxy, startURL string, session scanBrowser) (string, error) {
 	ctx, cancelInteraction := context.WithCancel(session.tab)
 	defer cancelInteraction()
@@ -70,11 +75,8 @@ func runInteractive(scanCtx context.Context, r *runtimeTask, proxy *security.Gua
 	r.mu.Unlock()
 	r.log("INFO", "interactive", "请在受控浏览器当前标签页操作，可随时暂停、继续或停止记录。新标签页与独立 Worker 的覆盖有限。")
 	navCtx, cancel := context.WithTimeout(ctx, time.Duration(r.snapshot().Options.NavigationSeconds)*time.Second)
-	response, err := chromedp.RunResponse(navCtx, chromedp.Navigate(startURL))
+	_, err := chromedp.RunResponse(navCtx, chromedp.Navigate(startURL))
 	cancel()
-	if err == nil && response != nil && response.Status >= 200 && response.Status < 400 {
-		r.recordCanonicalHost(startURL, response.URL)
-	}
 	select {
 	case <-ctx.Done():
 		return endInteraction()
@@ -144,7 +146,7 @@ func (r *runtimeTask) onInteractiveEvent(ev any) {
 			r.finishInteractiveDocument(errors.New("已开始另一页面导航"), true)
 		}
 		r.pageRequest, r.pageLoader, r.pageURL = e.RequestID, e.LoaderID, safe
-		r.pageRoute, r.pageResult = observedPage{}, ""
+		r.pageRoute, r.pageResult, r.pendingRoutes = observedPage{}, "", nil
 		r.task.CurrentPage, r.task.MainStatus, r.task.PageTitle = safe.display, 0, ""
 		r.task.Diagnostic = nil
 		r.pageVersion++
@@ -176,14 +178,35 @@ func (r *runtimeTask) onInteractiveEvent(ev any) {
 		if r.task.RecordingPaused || e.FrameID != r.mainFrame || r.pageRequest == "" {
 			return
 		}
-		if safe := navigationURL(e.URL); safe.display != "" {
+		// Replacing history state for the current route is not a new page visit.
+		previous := r.pageRoute
+		if previous.display == "" {
+			previous = r.pageURL
+		}
+		if safe := navigationURL(e.URL); safe.display != "" && safe.key != previous.key {
 			r.task.CurrentPage, r.task.PageTitle, r.pageRoute = safe.display, "", safe
 			r.pageVersion++
 			if r.pageResult == "visited" {
 				r.saveInteractivePage(safe, model.PageRecord{Status: "visited"})
+			} else if r.pageResult == "" {
+				r.queueRoute(safe)
 			}
 			r.logLocked("DEBUG", "spa", "同文档导航: "+safe.display)
 		}
+	}
+}
+
+// SPA scripts can change routes before the document finishes. Keep first
+// visit order and bounded counts until its terminal status is known.
+func (r *runtimeTask) queueRoute(location observedPage) {
+	for i := range r.pendingRoutes {
+		if r.pendingRoutes[i].location.key == location.key {
+			r.pendingRoutes[i].count++
+			return
+		}
+	}
+	if len(r.pendingRoutes) < r.task.Options.MaxPages {
+		r.pendingRoutes = append(r.pendingRoutes, routeVisits{location, 1})
 	}
 }
 
@@ -219,14 +242,24 @@ func (r *runtimeTask) finishInteractiveDocument(err error, interrupted bool) {
 	}
 	r.pageResult = record.Status
 	r.saveInteractivePage(location, record)
-	if r.pageRoute.display != "" && r.pageResult == "visited" && location.key != r.pageRoute.key {
-		r.saveInteractivePage(r.pageRoute, model.PageRecord{Status: "visited"})
+	if r.pageRoute.display == "" {
+		r.pageRoute = location
 	}
+	if record.Status == "visited" {
+		for _, route := range r.pendingRoutes {
+			r.saveInteractivePage(route.location, model.PageRecord{Status: "visited", Visits: route.count})
+		}
+	}
+	r.pendingRoutes = nil
 }
 
 func (r *runtimeTask) saveInteractivePage(location observedPage, record model.PageRecord) {
 	record.URL = location.display
+	if record.Status == "visited" {
+		record.Visits = max(1, record.Visits)
+	}
 	if i, exists := r.pagesByKey[location.key]; exists {
+		record.Visits += r.task.Pages[i].Visits
 		r.task.Pages[i] = record
 		r.revision++
 		return

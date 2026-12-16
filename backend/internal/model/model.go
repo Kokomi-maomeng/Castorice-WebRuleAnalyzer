@@ -39,6 +39,7 @@ type PageRecord struct {
 	ObservationEnd string      `json:"observation_end,omitempty"`
 	ObservationMS  int64       `json:"observation_ms,omitempty"`
 	URL            string      `json:"url"`
+	Visits         int         `json:"visits"`
 	Depth          int         `json:"depth"`
 	Status         string      `json:"status"`
 	Reason         string      `json:"reason,omitempty"`
@@ -46,37 +47,30 @@ type PageRecord struct {
 }
 
 type ScanTask struct {
-	EventRetention       *int            `json:"event_retention,omitempty"`
-	CanonicalHost        string          `json:"canonical_host,omitempty"`
-	Diagnostic           *Diagnostic     `json:"diagnostic,omitempty"`
-	Summary              *RequestSummary `json:"summary,omitempty"`
-	PageTitle            string          `json:"page_title,omitempty"`
-	MainStatus           int             `json:"main_status,omitempty"`
-	TestMode             bool            `json:"test_mode"`
-	ID                   string          `json:"id"`
-	TargetURL            string          `json:"target_url"`
-	TargetScheme         string          `json:"target_scheme,omitempty"`
-	TargetPort           string          `json:"target_port,omitempty"`
-	TargetRedacted       bool            `json:"target_redacted,omitempty"`
-	Status               string          `json:"status"`
-	RecordingPaused      bool            `json:"recording_paused,omitempty"`
-	Options              ScanOptions     `json:"options"`
-	StartedAt            time.Time       `json:"started_at"`
-	EndedAt              *time.Time      `json:"ended_at,omitempty"`
-	EndReason            string          `json:"end_reason,omitempty"`
-	Error                string          `json:"error,omitempty"`
-	Browser              string          `json:"browser,omitempty"`
-	CurrentPage          string          `json:"current_page,omitempty"`
-	RequestCount         int             `json:"request_count"`
-	DomainCount          int             `json:"domain_count"`
-	IPCount              int             `json:"ip_count"`
-	Pages                []PageRecord    `json:"pages"`
-	Matches              []RuleMatch     `json:"matches"`
-	RecommendedCategory  string          `json:"recommended_category,omitempty"`
-	MatchNote            string          `json:"match_note,omitempty"`
-	MatchedCategoryCount int             `json:"matched_category_count"`
-	MatchesTruncated     bool            `json:"matches_truncated"`
-	RuleCacheAvailable   *bool           `json:"rule_cache_available,omitempty"`
+	EventRetention  *int            `json:"event_retention,omitempty"`
+	Diagnostic      *Diagnostic     `json:"diagnostic,omitempty"`
+	Summary         *RequestSummary `json:"summary,omitempty"`
+	PageTitle       string          `json:"page_title,omitempty"`
+	MainStatus      int             `json:"main_status,omitempty"`
+	TestMode        bool            `json:"test_mode"`
+	ID              string          `json:"id"`
+	TargetURL       string          `json:"target_url"`
+	TargetScheme    string          `json:"target_scheme,omitempty"`
+	TargetPort      string          `json:"target_port,omitempty"`
+	TargetRedacted  bool            `json:"target_redacted,omitempty"`
+	Status          string          `json:"status"`
+	RecordingPaused bool            `json:"recording_paused,omitempty"`
+	Options         ScanOptions     `json:"options"`
+	StartedAt       time.Time       `json:"started_at"`
+	EndedAt         *time.Time      `json:"ended_at,omitempty"`
+	EndReason       string          `json:"end_reason,omitempty"`
+	Error           string          `json:"error,omitempty"`
+	Browser         string          `json:"browser,omitempty"`
+	CurrentPage     string          `json:"current_page,omitempty"`
+	RequestCount    int             `json:"request_count"`
+	DomainCount     int             `json:"domain_count"`
+	IPCount         int             `json:"ip_count"`
+	Pages           []PageRecord    `json:"pages"`
 }
 
 func (s ScanTask) Active() bool {
@@ -167,47 +161,22 @@ type RuleCategory struct {
 }
 
 type RuleSource struct {
-	AutoUpdate    bool       `json:"auto_update"`
-	CheckedAt     *time.Time `json:"checked_at,omitempty"`
-	SyncAttemptAt *time.Time `json:"sync_attempt_at,omitempty"`
-	RemoteVersion string     `json:"remote_version,omitempty"`
-	LicenseText   string     `json:"license_text,omitempty"`
-	LicenseURL    string     `json:"license_url,omitempty"`
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Repository    string     `json:"repository"`
-	License       string     `json:"license"`
-	ArchivedOn    string     `json:"archived_on,omitempty"`
-	Version       string     `json:"version"`
-	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
-	Status        string     `json:"status"`
-	Error         string     `json:"error,omitempty"`
-	CategoryCount int        `json:"category_count"`
-	LoadedCount   int        `json:"loaded_count"`
-}
-
-type RuleMatch struct {
-	Relation       string         `json:"relation"`
-	Evidence       []RuleEvidence `json:"evidence"`
-	CategoryID     string         `json:"category_id"`
-	Category       string         `json:"category"`
-	Source         string         `json:"source"`
-	Version        string         `json:"version"`
-	Path           string         `json:"path,omitempty"`
-	Score          float64        `json:"score"`
-	Confidence     string         `json:"confidence"`
-	Reasons        []string       `json:"reasons"`
-	MatchedDomains []string       `json:"matched_domains"`
-	Coverage       float64        `json:"coverage"`
-	Suitable       bool           `json:"suitable"`
-	Broad          bool           `json:"broad"`
-}
-
-type RuleEvidence struct {
-	Hostname string   `json:"hostname"`
-	Type     RuleType `json:"rule_type"`
-	Value    string   `json:"rule_value"`
-	Target   bool     `json:"target"`
+	CheckedAt       *time.Time `json:"checked_at,omitempty"`
+	RemoteUpdatedAt *time.Time `json:"remote_updated_at,omitempty"`
+	RemoteVersion   string     `json:"remote_version,omitempty"`
+	LicenseText     string     `json:"license_text,omitempty"`
+	LicenseURL      string     `json:"license_url,omitempty"`
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	Repository      string     `json:"repository"`
+	License         string     `json:"license"`
+	ArchivedOn      string     `json:"archived_on,omitempty"`
+	Version         string     `json:"version"`
+	UpdatedAt       *time.Time `json:"updated_at,omitempty"`
+	Status          string     `json:"status"`
+	Error           string     `json:"error,omitempty"`
+	CategoryCount   int        `json:"category_count"`
+	LoadedCount     int        `json:"loaded_count"`
 }
 
 type ExportJob struct {

@@ -142,7 +142,8 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 		if r.Type == model.Keyword {
 			entry.Risk = "关键词规则可能误匹配不相关域名"
 		}
-		if entry.Selected && (r.Type == model.Domain || r.Type == model.Suffix) {
+		// An unchecked child still belongs to a selected parent suffix in the preview.
+		if r.Type == model.Domain || r.Type == model.Suffix {
 			// Walk DNS label boundaries, retaining the broadest selected suffix.
 			// This bounds lookup by hostname depth instead of all suffix rules.
 			for value := r.Value; ; {
@@ -155,7 +156,7 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 				}
 				value = value[i+1:]
 			}
-			if entry.CoveredBy != "" {
+			if entry.Selected && entry.CoveredBy != "" {
 				result.DuplicateOrCovered++
 			}
 		}

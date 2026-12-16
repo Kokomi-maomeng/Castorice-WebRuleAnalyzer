@@ -197,7 +197,7 @@ func (s *Server) Handler() http.Handler {
 		respond(w, 200, sources)
 	})
 	mux.HandleFunc("GET /api/rules/categories", func(w http.ResponseWriter, r *http.Request) {
-		all := s.Rules.Categories(false)
+		all := s.Rules.Categories()
 		out := []model.RuleCategory{}
 		q := strings.ToLower(r.URL.Query().Get("q"))
 		if len(q) > 512 {
@@ -236,19 +236,6 @@ func (s *Server) Handler() http.Handler {
 		respond(w, 200, out)
 	})
 	mux.HandleFunc("POST /api/rules/sync", s.syncRules)
-	mux.HandleFunc("PUT /api/rules/auto-update", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Source  string `json:"source"`
-			Enabled bool   `json:"enabled"`
-		}
-		if !decode(w, r, &body) {
-			return
-		}
-		if handleError(w, s.Rules.SetAutoUpdate(body.Source, body.Enabled)) {
-			return
-		}
-		respond(w, 200, s.Rules.Sources())
-	})
 	mux.HandleFunc("POST /api/rules/check", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Source string `json:"source"`
@@ -293,19 +280,6 @@ func (s *Server) Handler() http.Handler {
 		c.Rules = nil
 		c.Raw = ""
 		respond(w, 200, c)
-	})
-	mux.HandleFunc("POST /api/rules/match", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			TaskID string `json:"task_id"`
-		}
-		if !decode(w, r, &body) {
-			return
-		}
-		task, err := s.Scans.Rematch(body.TaskID)
-		if handleError(w, err) {
-			return
-		}
-		respond(w, 200, task)
 	})
 	mux.HandleFunc("DELETE /api/rules/cache", func(w http.ResponseWriter, r *http.Request) {
 		if handleError(w, s.Rules.Clear()) {
