@@ -21,51 +21,31 @@ const browserClosed = "browser_closed"
 type routeVisits struct {
 	location observedPage
 	count    int
+	first    time.Time
 }
 
 func runInteractive(scanCtx context.Context, r *runtimeTask, proxy *security.GuardProxy, startURL string, session scanBrowser) (string, error) {
-	ctx, cancelInteraction := context.WithCancel(session.tab)
-	defer cancelInteraction()
+	ctx := session.tab
 	browser := chromedp.FromContext(session.tab)
 	lost := browser.Browser.LostConnection
-	targetID := browser.Target.TargetID
-	ended := make(chan string, 1)
-	chromedp.ListenBrowser(ctx, func(event any) {
-		var reason string
-		switch e := event.(type) {
-		case *target.EventTargetDestroyed:
-			if e.TargetID == targetID {
-				reason = browserClosed
-			}
-		case *target.EventTargetCrashed:
-			if e.TargetID == targetID {
-				reason = "browser_exited"
-			}
-		}
-		if reason != "" {
-			select {
-			case ended <- reason:
-				cancelInteraction()
-			default:
-			}
-		}
-	})
-	discovery, stopDiscovery := context.WithTimeout(ctx, time.Second)
-	_ = target.SetDiscoverTargets(true).Do(cdp.WithExecutor(discovery, browser.Browser))
-	stopDiscovery()
+	tabs, err := listenInteractiveTabs(ctx, r, session.endpoint)
+	if err != nil {
+		return "browser_cdp_failed", browserFailure("browser_cdp_failed", "无法监听受控浏览器的新标签页", err)
+	}
+	defer tabs.close()
 	endInteraction := func() (string, error) {
 		if err := scanCtx.Err(); err != nil {
 			return "interrupted", err
 		}
 		select {
-		case reason := <-ended:
-			if reason == browserClosed {
+		case <-tabs.done:
+			if tabs.closedLast {
 				return browserClosed, nil
 			}
 		default:
-			if session.cleanExit != nil && session.cleanExit() {
-				return browserClosed, nil
-			}
+		}
+		if session.cleanExit != nil && session.cleanExit() {
+			return browserClosed, nil
 		}
 		return "browser_exited", errors.New("受控浏览器意外退出")
 	}
@@ -73,22 +53,16 @@ func runInteractive(scanCtx context.Context, r *runtimeTask, proxy *security.Gua
 	r.mu.Lock()
 	r.pageFailureFor = proxy.FailureFor
 	r.mu.Unlock()
-	r.log("INFO", "interactive", "请在受控浏览器当前标签页操作，可随时暂停、继续或停止记录。新标签页与独立 Worker 的覆盖有限。")
+	r.log("INFO", "interactive", "受控浏览器中的网页标签共同记录，可随时暂停、继续或停止，关闭最后一个标签页结束采集")
 	navCtx, cancel := context.WithTimeout(ctx, time.Duration(r.snapshot().Options.NavigationSeconds)*time.Second)
-	_, err := chromedp.RunResponse(navCtx, chromedp.Navigate(startURL))
-	cancel()
-	select {
-	case <-ctx.Done():
-		return endInteraction()
-	case <-lost:
-		return endInteraction()
-	default:
-	}
-	if err != nil && ctx.Err() == nil {
-		r.mu.Lock()
-		r.finishInteractiveDocument(err, false)
-		r.mu.Unlock()
-	}
+	// A user can open a new tab or close the first one while its resources
+	// are still loading. Do not hold up the shared limits or shutdown.
+	loaded := make(chan error, 1)
+	go func() {
+		_, err := chromedp.RunResponse(navCtx, chromedp.Navigate(startURL))
+		loaded <- err
+	}()
+	defer cancel()
 
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
@@ -109,6 +83,17 @@ func runInteractive(scanCtx context.Context, r *runtimeTask, proxy *security.Gua
 			return endInteraction()
 		case <-lost:
 			return endInteraction()
+		case <-tabs.done:
+			return endInteraction()
+		case navErr := <-loaded:
+			cancel()
+			if navErr != nil && ctx.Err() == nil {
+				r.mu.Lock()
+				r.finishInteractiveDocument(&r.rootTab, navErr, false)
+				r.mu.Unlock()
+			}
+		case <-r.pageLimitReached:
+			// Wake immediately instead of waiting for the title refresh.
 		case <-ticker.C:
 			r.refreshInteractiveTitle(ctx)
 		}
@@ -125,71 +110,97 @@ func navigationURL(raw string) observedPage {
 
 // The caller owns r.mu. The main document request follows its redirect hops
 // and only commits a coverage result on a terminal network event.
-func (r *runtimeTask) onInteractiveEvent(ev any) {
+func (r *runtimeTask) onInteractiveEvent(tab *scanTab, ev any) {
 	switch e := ev.(type) {
 	case *network.EventRequestWillBeSent:
-		if e.Type != network.ResourceTypeDocument || e.FrameID != r.mainFrame {
+		if e.Type != network.ResourceTypeDocument || e.FrameID != tab.mainFrame {
 			return
 		}
 		if r.task.RecordingPaused {
-			// A paused navigation must not replace the last captured page or
-			// make a subsequent SPA event look like part of that old page.
-			r.finishInteractiveDocument(nil, true)
-			r.pageRequest, r.pageRoute = "", observedPage{}
+			// Keep only the request identity. A new route after resuming can
+			// belong to this document, without storing the paused URL.
+			r.finishInteractiveDocument(tab, nil, true)
+			tab.pageRequest, tab.pageRoute, tab.pageResult = e.RequestID, observedPage{}, "paused"
 			return
 		}
 		safe := navigationURL(e.Request.URL + e.Request.URLFragment)
 		if safe.display == "" {
 			return
 		}
-		if r.pageRequest != e.RequestID {
-			r.finishInteractiveDocument(errors.New("已开始另一页面导航"), true)
+		if tab.pageRequest != e.RequestID {
+			r.finishInteractiveDocument(tab, errors.New("已开始另一页面导航"), true)
+			if r.pageLimit {
+				return
+			}
 		}
-		r.pageRequest, r.pageLoader, r.pageURL = e.RequestID, e.LoaderID, safe
-		r.pageRoute, r.pageResult, r.pendingRoutes = observedPage{}, "", nil
+		tab.pageRequest, tab.pageLoader, tab.pageURL = e.RequestID, e.LoaderID, safe
+		tab.pageStart, tab.mainStatus = wallTime(e.WallTime), 0
+		r.currentTab = tab
+		tab.pageRoute, tab.pageResult, tab.pendingRoutes = observedPage{}, "", nil
 		r.task.CurrentPage, r.task.MainStatus, r.task.PageTitle = safe.display, 0, ""
 		r.task.Diagnostic = nil
 		r.pageVersion++
 		r.revision++
 	case *network.EventResponseReceived:
-		if r.pageURL.display != "" && e.RequestID == r.pageRequest && e.Response != nil {
-			r.task.MainStatus = int(e.Response.Status)
+		if e.RequestID != tab.pageRequest || e.Response == nil {
+			return
+		}
+		if tab.pageResult == "paused" && e.Response.Status >= 200 && e.Response.Status < 400 {
+			tab.pageResult = "resumable"
+		} else if tab.pageURL.display != "" {
+			tab.mainStatus = int(e.Response.Status)
+			if r.currentTab == tab {
+				r.task.MainStatus = tab.mainStatus
+			}
 			r.revision++
 		}
 	case *network.EventLoadingFinished:
-		if r.pageURL.display != "" && e.RequestID == r.pageRequest {
-			r.finishInteractiveDocument(nil, false)
+		if tab.pageURL.display != "" && e.RequestID == tab.pageRequest {
+			r.finishInteractiveDocument(tab, nil, false)
 		}
 	case *network.EventLoadingFailed:
-		if r.pageURL.display != "" && e.RequestID == r.pageRequest {
-			r.finishInteractiveDocument(errors.New(e.ErrorText), e.Canceled)
+		if tab.pageURL.display != "" && e.RequestID == tab.pageRequest {
+			r.finishInteractiveDocument(tab, errors.New(e.ErrorText), e.Canceled)
+		} else if e.RequestID == tab.pageRequest && tab.pageResult == "resumable" {
+			tab.pageRequest = ""
 		}
 	case *page.EventFrameNavigated:
-		if r.pageURL.display != "" && e.Frame.ID == r.mainFrame && e.Frame.LoaderID == r.pageLoader {
+		if tab.pageURL.display != "" && e.Frame.ID == tab.mainFrame && e.Frame.LoaderID == tab.pageLoader {
 			if safe := navigationURL(e.Frame.URL + e.Frame.URLFragment); safe.display != "" {
-				r.pageURL = safe
-				if r.pageRoute.display == "" {
+				tab.pageURL = safe
+				if r.currentTab == tab && tab.pageRoute.display == "" {
 					r.task.CurrentPage = safe.display
 				}
 				r.revision++
 			}
 		}
 	case *page.EventNavigatedWithinDocument:
-		if r.task.RecordingPaused || e.FrameID != r.mainFrame || r.pageRequest == "" {
+		if r.task.RecordingPaused || e.FrameID != tab.mainFrame || tab.pageRequest == "" {
 			return
 		}
 		// Replacing history state for the current route is not a new page visit.
-		previous := r.pageRoute
+		previous := tab.pageRoute
 		if previous.display == "" {
-			previous = r.pageURL
+			previous = tab.pageURL
 		}
 		if safe := navigationURL(e.URL); safe.display != "" && safe.key != previous.key {
-			r.task.CurrentPage, r.task.PageTitle, r.pageRoute = safe.display, "", safe
+			if tab.pageResult == "paused" {
+				return
+			}
+			if tab.pageResult == "resumable" {
+				tab.pageResult = "visited"
+				tab.mainStatus = 0
+			}
+			r.currentTab = tab
+			r.task.MainStatus, r.task.Diagnostic = tab.mainStatus, nil
+			r.task.CurrentPage, r.task.PageTitle, tab.pageRoute = safe.display, "", safe
+			// A same-document navigation has no new Document request.
+			first := time.Now().UTC()
 			r.pageVersion++
-			if r.pageResult == "visited" {
-				r.saveInteractivePage(safe, model.PageRecord{Status: "visited"})
-			} else if r.pageResult == "" {
-				r.queueRoute(safe)
+			if tab.pageResult == "visited" {
+				r.saveInteractivePage(safe, model.PageRecord{Status: "visited", FirstVisitedAt: first, FirstVisitRoute: true})
+			} else if tab.pageResult == "" {
+				r.queueRoute(tab, safe, first)
 			}
 			r.logLocked("DEBUG", "spa", "同文档导航: "+safe.display)
 		}
@@ -198,26 +209,26 @@ func (r *runtimeTask) onInteractiveEvent(ev any) {
 
 // SPA scripts can change routes before the document finishes. Keep first
 // visit order and bounded counts until its terminal status is known.
-func (r *runtimeTask) queueRoute(location observedPage) {
-	for i := range r.pendingRoutes {
-		if r.pendingRoutes[i].location.key == location.key {
-			r.pendingRoutes[i].count++
+func (r *runtimeTask) queueRoute(tab *scanTab, location observedPage, first time.Time) {
+	for i := range tab.pendingRoutes {
+		if tab.pendingRoutes[i].location.key == location.key {
+			tab.pendingRoutes[i].count++
 			return
 		}
 	}
-	if len(r.pendingRoutes) < r.task.Options.MaxPages {
-		r.pendingRoutes = append(r.pendingRoutes, routeVisits{location, 1})
+	if len(tab.pendingRoutes) < r.task.Options.MaxPages {
+		tab.pendingRoutes = append(tab.pendingRoutes, routeVisits{location, 1, first})
 	}
 }
 
-func (r *runtimeTask) finishInteractiveDocument(err error, interrupted bool) {
-	if r.pageURL.display == "" {
+func (r *runtimeTask) finishInteractiveDocument(tab *scanTab, err error, interrupted bool) {
+	if tab.pageURL.display == "" || r.pageLimit {
 		return
 	}
-	location := r.pageURL
+	location := tab.pageURL
 	record := model.PageRecord{Status: "visited"}
-	r.pageURL = observedPage{}
-	status := r.task.MainStatus
+	tab.pageURL = observedPage{}
+	status := tab.mainStatus
 	switch {
 	case interrupted:
 		record.Status = "interrupted"
@@ -238,50 +249,83 @@ func (r *runtimeTask) finishInteractiveDocument(err error, interrupted bool) {
 			}
 		}
 		record.Reason = record.Diagnostic.Message
-		r.task.Diagnostic = record.Diagnostic
-	}
-	r.pageResult = record.Status
-	r.saveInteractivePage(location, record)
-	if r.pageRoute.display == "" {
-		r.pageRoute = location
-	}
-	if record.Status == "visited" {
-		for _, route := range r.pendingRoutes {
-			r.saveInteractivePage(route.location, model.PageRecord{Status: "visited", Visits: route.count})
+		if r.currentTab == tab {
+			r.task.Diagnostic = record.Diagnostic
 		}
 	}
-	r.pendingRoutes = nil
+	if record.Status == "visited" {
+		record.FirstVisitedAt = tab.pageStart
+	}
+	tab.pageResult = record.Status
+	r.saveInteractivePage(location, record)
+	if tab.pageRoute.display == "" {
+		tab.pageRoute = location
+	}
+	if record.Status == "visited" {
+		for _, route := range tab.pendingRoutes {
+			r.saveInteractivePage(route.location, model.PageRecord{Status: "visited", Visits: route.count, FirstVisitedAt: route.first, FirstVisitRoute: true})
+		}
+	}
+	tab.pendingRoutes = nil
+	if r.pageLimit && r.currentTab != tab {
+		r.currentTab = tab
+		r.task.MainStatus, r.task.PageTitle, r.task.Diagnostic = tab.mainStatus, "", record.Diagnostic
+		r.pageVersion++
+	}
 }
 
 func (r *runtimeTask) saveInteractivePage(location observedPage, record model.PageRecord) {
+	if r.pageLimit {
+		return
+	}
 	record.URL = location.display
 	if record.Status == "visited" {
 		record.Visits = max(1, record.Visits)
 	}
 	if i, exists := r.pagesByKey[location.key]; exists {
-		record.Visits += r.task.Pages[i].Visits
+		previous := r.task.Pages[i]
+		if !previous.FirstVisitedAt.IsZero() && (record.FirstVisitedAt.IsZero() || previous.FirstVisitedAt.Before(record.FirstVisitedAt)) {
+			record.FirstVisitedAt, record.FirstVisitRoute = previous.FirstVisitedAt, previous.FirstVisitRoute
+		}
+		record.Visits += previous.Visits
 		r.task.Pages[i] = record
 		r.revision++
 		return
 	}
-	if len(r.task.Pages) >= r.task.Options.MaxPages {
-		r.pageLimit = true
-		return
-	}
 	r.pagesByKey[location.key] = len(r.task.Pages)
 	r.task.Pages = append(r.task.Pages, record)
-	r.pageLimit = len(r.task.Pages) >= r.task.Options.MaxPages
+	if len(r.task.Pages) >= r.task.Options.MaxPages {
+		// Several same-document routes can be queued before the HTTP result.
+		// Pin the summary to the last page admitted, even for that burst.
+		r.task.CurrentPage = location.display
+		r.pageLimit = true
+		close(r.pageLimitReached)
+	}
 	r.revision++
 }
 
 func (r *runtimeTask) refreshInteractiveTitle(ctx context.Context) {
 	r.mu.Lock()
+	if r.task.RecordingPaused || (r.currentTab != nil && r.currentTab.closed) {
+		r.mu.Unlock()
+		return
+	}
+	var id target.ID
+	if tab := r.currentTab; tab != nil && tab != &r.rootTab {
+		id = target.ID(tab.mainFrame)
+	}
 	version := r.pageVersion
 	r.mu.Unlock()
 	var meta struct{ Title, URL string }
 	titleCtx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
 	defer cancel()
-	if err := chromedp.Run(titleCtx, chromedp.Evaluate(`({Title: document.title, URL: location.href})`, &meta)); err != nil {
+	if id != "" {
+		info, err := target.GetTargetInfo().WithTargetID(id).Do(cdp.WithExecutor(titleCtx, chromedp.FromContext(ctx).Browser))
+		if err != nil || info == nil {
+			return
+		}
+		meta.Title, meta.URL = info.Title, info.URL
+	} else if err := chromedp.Run(titleCtx, chromedp.Evaluate(`({Title: document.title, URL: location.href})`, &meta)); err != nil {
 		return
 	}
 	safe := navigationURL(meta.URL)
@@ -291,7 +335,7 @@ func (r *runtimeTask) refreshInteractiveTitle(ctx context.Context) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if safe.display != "" && version == r.pageVersion && safe.display == r.task.CurrentPage && r.task.PageTitle != string(title) {
+	if !r.task.RecordingPaused && safe.display != "" && version == r.pageVersion && safe.display == r.task.CurrentPage && r.task.PageTitle != string(title) {
 		r.task.PageTitle = string(title)
 		r.revision++
 	}

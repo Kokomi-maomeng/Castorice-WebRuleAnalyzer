@@ -48,15 +48,19 @@ export function CheckSources({
   disabled?: boolean;
 }) {
   return (
-    <IconButton
-      size="small"
-      title="检查更新"
-      aria-label="检查更新"
-      disabled={disabled || !!updates.active || !updates.canCheck}
-      onClick={() => void updates.check()}
+    <Tooltip
+      describeChild
+      title={disabled || updates.active || !updates.canCheck ? "" : "检查更新"}
     >
-      <RefreshRounded fontSize="small" />
-    </IconButton>
+      <IconButton
+        size="small"
+        aria-label="检查更新"
+        disabled={disabled || !!updates.active || !updates.canCheck}
+        onClick={() => void updates.check()}
+      >
+        <RefreshRounded fontSize="small" />
+      </IconButton>
+    </Tooltip>
   );
 }
 

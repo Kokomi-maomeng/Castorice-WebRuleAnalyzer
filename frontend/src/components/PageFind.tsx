@@ -1,3 +1,4 @@
+import { Tooltip } from "@mui/material";
 import {
   useEffect,
   useLayoutEffect,
@@ -337,51 +338,52 @@ export default function PageFind({
             elevation={8}
             sx={{ borderColor: "divider" }}
           >
-            <IconButton
-              aria-label="移动查找栏"
-              title="拖动查找栏，或用方向键移动"
-              size="small"
-              className="page-find-handle"
-              onPointerDown={(event) => {
-                if (!event.isPrimary || event.button !== 0 || !bar.current)
-                  return;
-                const box = bar.current.getBoundingClientRect();
-                drag.current = {
-                  id: event.pointerId,
-                  x: event.clientX - box.left,
-                  y: event.clientY - box.top,
-                };
-                event.currentTarget.setPointerCapture(event.pointerId);
-                event.preventDefault();
-              }}
-              onPointerMove={(event) => {
-                if (drag.current?.id !== event.pointerId) return;
-                placeAt(
-                  event.clientX - drag.current.x,
-                  event.clientY - drag.current.y,
-                );
-              }}
-              onLostPointerCapture={() => {
-                drag.current = null;
-              }}
-              onKeyDown={(event) => {
-                if (!bar.current || !layer.current) return;
-                const offsets: Record<string, [number, number]> = {
-                  ArrowLeft: [-16, 0],
-                  ArrowRight: [16, 0],
-                  ArrowUp: [0, -16],
-                  ArrowDown: [0, 16],
-                };
-                if (!Object.hasOwn(offsets, event.key)) return;
-                const [x, y] = offsets[event.key];
-                const box = bar.current.getBoundingClientRect();
-                const scale = box.width / bar.current.offsetWidth || 1;
-                event.preventDefault();
-                placeAt(box.left + x * scale, box.top + y * scale);
-              }}
-            >
-              <DragIndicatorRounded fontSize="small" />
-            </IconButton>
+            <Tooltip describeChild title="拖动查找栏，或用方向键移动">
+              <IconButton
+                aria-label="移动查找栏"
+                size="small"
+                className="page-find-handle"
+                onPointerDown={(event) => {
+                  if (!event.isPrimary || event.button !== 0 || !bar.current)
+                    return;
+                  const box = bar.current.getBoundingClientRect();
+                  drag.current = {
+                    id: event.pointerId,
+                    x: event.clientX - box.left,
+                    y: event.clientY - box.top,
+                  };
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  event.preventDefault();
+                }}
+                onPointerMove={(event) => {
+                  if (drag.current?.id !== event.pointerId) return;
+                  placeAt(
+                    event.clientX - drag.current.x,
+                    event.clientY - drag.current.y,
+                  );
+                }}
+                onLostPointerCapture={() => {
+                  drag.current = null;
+                }}
+                onKeyDown={(event) => {
+                  if (!bar.current || !layer.current) return;
+                  const offsets: Record<string, [number, number]> = {
+                    ArrowLeft: [-16, 0],
+                    ArrowRight: [16, 0],
+                    ArrowUp: [0, -16],
+                    ArrowDown: [0, 16],
+                  };
+                  if (!Object.hasOwn(offsets, event.key)) return;
+                  const [x, y] = offsets[event.key];
+                  const box = bar.current.getBoundingClientRect();
+                  const scale = box.width / bar.current.offsetWidth || 1;
+                  event.preventDefault();
+                  placeAt(box.left + x * scale, box.top + y * scale);
+                }}
+              >
+                <DragIndicatorRounded fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <InputBase
               inputRef={field}
               value={query}
@@ -408,32 +410,34 @@ export default function PageFind({
             >
               {countLabel}
             </Typography>
-            <IconButton
-              size="small"
-              disabled={!count}
-              aria-label="上一个匹配"
-              title="上一个匹配（Shift+Enter）"
-              onClick={() => step(-1)}
+            <Tooltip
+              describeChild
+              title={count ? "上一个匹配（Shift+Enter）" : ""}
             >
-              <KeyboardArrowUpRounded fontSize="small" />
-            </IconButton>
-            <IconButton
-              size="small"
-              disabled={!count}
-              aria-label="下一个匹配"
-              title="下一个匹配（Enter）"
-              onClick={() => step(1)}
-            >
-              <KeyboardArrowDownRounded fontSize="small" />
-            </IconButton>
-            <IconButton
-              size="small"
-              aria-label="关闭查找"
-              title="关闭查找（Esc）"
-              onClick={close}
-            >
-              <CloseRounded fontSize="small" />
-            </IconButton>
+              <IconButton
+                size="small"
+                disabled={!count}
+                aria-label="上一个匹配"
+                onClick={() => step(-1)}
+              >
+                <KeyboardArrowUpRounded fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip describeChild title={count ? "下一个匹配（Enter）" : ""}>
+              <IconButton
+                size="small"
+                disabled={!count}
+                aria-label="下一个匹配"
+                onClick={() => step(1)}
+              >
+                <KeyboardArrowDownRounded fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip describeChild title="关闭查找（Esc）">
+              <IconButton size="small" aria-label="关闭查找" onClick={close}>
+                <CloseRounded fontSize="small" />
+              </IconButton>
+            </Tooltip>
           </Paper>
         </Fade>
       </Box>

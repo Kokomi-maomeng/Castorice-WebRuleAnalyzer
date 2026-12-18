@@ -34,7 +34,7 @@ import type { DomainRecord, ScanTask } from "../types";
 import { copy } from "../services/api";
 import useRangeSelection from "../hooks/useRangeSelection";
 import { isExportable, time } from "../utils/format";
-import { selectAllInList } from "../utils/selection";
+import { moveListFocus, selectAllInList } from "../utils/selection";
 import "../styles/domains.css";
 
 const sortLabels = { name: "字母顺序", count: "请求次数", time: "发现时间" };
@@ -122,7 +122,7 @@ export default function DomainPanel(p: Props) {
   return (
     <Paper
       component="section"
-      className="domain-panel motion-surface"
+      className="domain-panel"
       onKeyDown={(event) =>
         selectAllInList(event, () => p.onSelect(selectableInView, true))
       }
@@ -211,28 +211,33 @@ export default function DomainPanel(p: Props) {
               </MenuItem>
             ))}
           </TextField>
-          <IconButton
-            className="domain-direction domain-row-action"
-            aria-label="切换域名排序方向"
+          <Tooltip
+            describeChild
             title={`排序方向：${["默认", "升序", "降序"][directionIndex]}`}
-            data-direction={direction}
-            onClick={() => {
-              setDirectionIndex((index) => (index + 1) % directions.length);
-              setLimit(100);
-            }}
           >
-            <SwapVertRounded className="domain-direction-default" />
-            <ArrowUpwardRounded className="domain-direction-arrow" />
-          </IconButton>
-          <Typography
-            className="domain-count"
-            variant="caption"
-            component="span"
-            title="已选域名 / 扫描域名"
-            color="text.secondary"
-          >
-            {selectedCount} / {domainCount}
-          </Typography>
+            <IconButton
+              className="domain-direction domain-row-action"
+              aria-label="切换域名排序方向"
+              data-direction={direction}
+              onClick={() => {
+                setDirectionIndex((index) => (index + 1) % directions.length);
+                setLimit(100);
+              }}
+            >
+              <SwapVertRounded className="domain-direction-default" />
+              <ArrowUpwardRounded className="domain-direction-arrow" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip describeChild title="已选域名 / 扫描域名">
+            <Typography
+              className="domain-count"
+              variant="caption"
+              component="span"
+              color="text.secondary"
+            >
+              {selectedCount} / {domainCount}
+            </Typography>
+          </Tooltip>
         </Box>
       </Box>
       {filter && (
@@ -249,6 +254,13 @@ export default function DomainPanel(p: Props) {
         className="domain-results scroll-region"
         role="region"
         aria-label="观察到的域名列表"
+        onKeyDown={(event) =>
+          moveListFocus(event, [
+            ".domain-request",
+            ".domain-select input:not(:disabled)",
+            ".domain-copy",
+          ])
+        }
         tabIndex={0}
       >
         {list.length === 0 ? (
@@ -279,7 +291,7 @@ export default function DomainPanel(p: Props) {
             return (
               <Box
                 key={d.hostname}
-                className="domain-row motion-row"
+                className="domain-row"
                 data-selected={
                   exportable ? !p.excluded.has(d.hostname) : undefined
                 }

@@ -25,11 +25,57 @@ try {
   assert.equal(typeof systemDark, 'boolean', 'Native Windows app theme must be passed to WebView2');
   await page.getByRole('button', { name: '软件设置' }).click();
   const settings = page.getByRole('dialog', { name: '软件设置' });
-  await settings.getByRole('combobox', { name: '主题' }).click();
-  await page.getByRole('option', { name: '跟随系统' }).click();
+  const scan = settings.getByRole('button',{name:'扫描配置',exact:true});
+  assert.equal(await scan.getAttribute('aria-expanded'),'false');
+  await page.waitForFunction(() => {
+    const dialog = document.querySelector('.software-settings-dialog .MuiDialog-container');
+    return dialog && getComputedStyle(dialog).opacity === '1';
+  });
+  await settings.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-collapsed.png')});
+  await scan.press('Enter');
+  const quick = settings.getByRole('tab', { name: '快速', exact: true });
+  await quick.click();
+  const duration = settings.getByRole('textbox', { name: '总时长 / 秒' });
+  const field = await duration.elementHandle();
+  const original = await duration.inputValue();
+  await duration.press('ArrowUp');
+  assert.equal(await duration.inputValue(), original);
+  await quick.press('ArrowRight');
+  assert.equal(await settings.getByRole('tab', {name: '深度'}).getAttribute('aria-selected'), 'true');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await settings.getByRole('tab', {name: '自行交互'}).getAttribute('aria-selected'), 'true');
+  await page.keyboard.press('Home');
+  assert.equal(await quick.getAttribute('aria-selected'), 'true');
+  assert(await field.evaluate(input => input.isConnected), 'Mode changes preserve common fields');
+  await settings.getByRole('button', { name: '扫描配置', exact: true }).click();
+  const appearance = settings.getByRole('button', { name: '主题风格' });
+  await appearance.click();
+  await page.waitForTimeout(380);
+  assert.equal(await settings.locator('.settings-content').evaluate(node => node.scrollTop), 0);
+  await settings.screenshot({ path: process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-theme.png') });
+  await appearance.press('Enter');
+  await settings.getByRole('button', { name: '数据与日志' }).click();
+  await settings.locator('.defaults-group').first().waitFor();
+  assert.equal(await settings.locator('.defaults-group .settings-field').count(), 4);
+  await page.waitForTimeout(340);
+  await page.mouse.move(1,1);
+  await settings.locator('.settings-defaults').scrollIntoViewIfNeeded();
+  await settings.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-defaults.png')});
+  assert.deepEqual(await settings.locator('.defaults-heading .MuiTypography-caption').allTextContents(),[
+   '导出前仍可在预览窗口调整格式和策略组', '设为 0 保留全部，界面显示最近 2000 条'
+  ]);
+  assert.equal(await settings.getByRole('spinbutton').count(), 0);
+  await settings.getByRole('button', { name: '数据与日志' }).click();
+  await appearance.click();
+  await settings.getByRole('radio', { name: '跟随系统' }).check();
+  await settings.getByRole('radio', { name: '海湾蓝' }).check();
+  assert.equal(await settings.getByRole('link', {name: 'GitHub 项目'}).getAttribute('href'), 'https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer');
   await settings.getByRole('button', { name: '保存设置' }).click();
   await settings.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).colorScheme), systemDark ? 'dark' : 'light');
+  await page.reload();
+  await page.getByText('等待首次发现', { exact: true }).waitFor();
+  assert.equal(await page.locator('.titlebar-brand svg').evaluate(node => getComputedStyle(node).color), systemDark ? 'rgb(163, 201, 245)' : 'rgb(56, 97, 140)');
   const zoom = (percent) => page.getByRole('button', { name: `缩放 ${percent}%，恢复默认缩放` });
   await page.getByRole('button', { name: '放大', exact: true }).click();
   await zoom(110).waitFor();
@@ -41,6 +87,22 @@ try {
   await zoom(100).waitFor();
   await page.getByRole('button', { name: '扫描历史', exact: true }).click();
   await page.getByRole('button', { name: /^打开历史 / }).first().click();
+  await page.getByRole('tab',{name:'帮助',exact:true}).click();
+  const help = page.getByRole('tabpanel',{name:'帮助'});
+  await help.getByText('页面已打开，只有图片超时').waitFor();
+  await help.getByRole('radio',{name:'主文档超时'}).check();
+  await help.getByText('已访问 0 页',{exact:true}).waitFor();
+  await help.getByRole('radio',{name:'正常加载'}).check();
+  await help.getByText('已访问 1 页',{exact:true}).waitFor();
+  await help.locator('img').evaluate(img => img.decode());
+  await page.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-help.png')});
+  await page.getByRole('tab',{name:/已访问页面/}).click();
+  const visited=page.getByRole('table',{name:'已访问页面'});
+  await visited.getByText('首次访问').waitFor();
+  const first=await visited.locator('time').first().getAttribute('datetime');
+  assert(first, 'Saved visit has a timestamp');
+  await page.getByRole('tab',{name:/网络请求/}).click();
+  await page.locator('#analysis-requests time[datetime="'+first+'"]').first().waitFor();
   await candidates[0].getByRole('button', { name: '预览与导出规则', exact: true }).click();
   const dialog = candidates[0].getByRole('dialog');
   const filename = dialog.getByRole('textbox', { name: '文件名称', exact: true });
@@ -58,7 +120,13 @@ try {
    if (attempt === 29) throw new Error('Native UI export file missing');
    await new Promise(resolve => setTimeout(resolve, 100));
   }
-  await candidates[0].locator('.MuiSnackbar-root').waitFor({ state: 'hidden', timeout: 7000 });
+  const saved = page.locator('.MuiSnackbar-root').filter({ hasText: '已保存至' });
+  await saved.waitFor({ state: 'visible', timeout: 7000 });
+  await saved.waitFor({ state: 'hidden', timeout: 7000 });
+  assert(await dialog.evaluate(node => {
+    const container = node.closest('.MuiDialog-container');
+    return container && getComputedStyle(container).opacity === '1';
+  }), 'Export dialog is fully opaque once open');
   await candidates[0].screenshot({ path: process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-export.png') });
   await dialog.getByRole('button', { name: '关闭导出', exact: true }).click();
   await candidates[0].getByRole('button', { name: '重置工作区', exact: true }).click();
@@ -67,7 +135,7 @@ try {
   await candidates[0].getByText('等待首次发现', { exact: true }).waitFor();
   assert(await candidates[0].getByRole('button', { name: '预览与导出规则', exact: true }).isDisabled());
   await candidates[0].screenshot({ path: process.env.CASTORICE_DESKTOP_SCREENSHOT });
-  console.log(`Native UI theme (${systemDark ? 'dark' : 'light'}), zoom, export, reset and reload: PASS`);
+  console.log(`Native UI theme (${systemDark ? 'dark' : 'light'}), keyboard, settings layout, saved visit time and request match, zoom, export, reset and reload: PASS`);
  }
  await page.getByRole('button', { name: '关闭窗口', exact: true }).evaluate(button => {
   setTimeout(() => button.click(), 100);

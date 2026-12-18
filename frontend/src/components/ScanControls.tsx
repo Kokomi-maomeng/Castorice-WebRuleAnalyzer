@@ -252,6 +252,13 @@ function InteractiveControls({
       <Typography variant="body2" color="text.secondary" role="timer">
         剩余 {remaining} 秒
       </Typography>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{ fontVariantNumeric: "tabular-nums" }}
+      >
+        页面计数 {task.pages?.length ?? 0} / {task.options.max_pages}
+      </Typography>
     </Stack>
   );
 }

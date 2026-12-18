@@ -173,7 +173,7 @@
   transition: opacity var(--motion-standard) var(--motion-ease);
 }
 .preview-row[data-selected="false"] > td:last-child {
-  opacity: 0.72;
+  opacity: 0.95;
 }
 @media (prefers-reduced-motion: no-preference) {
   .export-dialog .suffix-option:active {

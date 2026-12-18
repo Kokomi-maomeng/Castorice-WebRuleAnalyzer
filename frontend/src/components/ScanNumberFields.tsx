@@ -1,4 +1,4 @@
-import { TextField } from "@mui/material";
+import { IntegerCard, validInteger } from "./SettingsField";
 import type { ScanOptions } from "../types";
 
 const fields = [
@@ -35,13 +35,10 @@ const fields = [
   },
 ] as const;
 
-function valid(value: number, min: number, max: number) {
-  return Number.isInteger(value) && value >= min && value <= max;
-}
-
 export function invalidScanField(options: ScanOptions) {
-  return fields.find(({ key, min, max }) => !valid(options[key], min, max))
-    ?.label;
+  return fields.find(
+    ({ key, min, max }) => !validInteger(options[key], min, max),
+  )?.label;
 }
 
 export default function ScanNumberFields({
@@ -56,7 +53,7 @@ export default function ScanNumberFields({
   return fields.map((field) => {
     const { key, min, max, label } = field;
     const value = options[key];
-    const error = !valid(value, min, max);
+    const error = !validInteger(value, min, max);
     if (
       !error &&
       "modes" in field &&
@@ -64,26 +61,15 @@ export default function ScanNumberFields({
     )
       return null;
     return (
-      <TextField
+      <IntegerCard
         key={key}
+        name={key}
         label={label}
-        type="number"
-        value={Number.isFinite(value) ? value : ""}
-        onChange={(e) =>
-          change({
-            ...options,
-            [key]: e.target.value === "" ? NaN : Number(e.target.value),
-          })
-        }
-        slotProps={{ htmlInput: { min, max, step: 1 } }}
-        helperText={
-          key === "observe_seconds"
-            ? `${min}–${max}，达到静默阈值时可提前结束`
-            : `${min}–${max}`
-        }
-        error={error}
+        min={min}
+        max={max}
+        value={value}
         disabled={disabled}
-        fullWidth
+        onChange={(next) => change({ ...options, [key]: next })}
       />
     );
   });

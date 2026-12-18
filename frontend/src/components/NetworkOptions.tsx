@@ -1,26 +1,52 @@
 import { Box, MenuItem, TextField } from "@mui/material";
+import { cardField } from "./SettingsField";
 import type { ScanOptions } from "../types";
 
 export default function NetworkOptions({
   options,
   onChange,
+  cards = false,
 }: {
   options: ScanOptions;
   onChange: (o: ScanOptions) => void;
+  cards?: boolean;
 }) {
+  const field = cards ? cardField : undefined;
   const set = <K extends keyof ScanOptions>(key: K, value: ScanOptions[K]) =>
     onChange({ ...options, [key]: value });
   return (
     <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit,minmax(min(210px, 100%),1fr))",
-        gap: 1.5,
-      }}
+      className={cards ? "scan-grid scan-network" : undefined}
+      sx={
+        cards
+          ? undefined
+          : {
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fit,minmax(min(210px, 100%),1fr))",
+              gap: 1.5,
+            }
+      }
     >
       <TextField
+        {...field}
         select
         label="DNS 解析"
+        slotProps={
+          cards
+            ? {
+                ...field?.slotProps,
+                select: {
+                  renderValue: (value) =>
+                    value === "secure"
+                      ? "独立安全 DNS"
+                      : value === "system"
+                        ? "仅系统 DNS"
+                        : "系统 + 回退",
+                },
+              }
+            : undefined
+        }
         value={options.dns_mode || "auto"}
         onChange={(e) =>
           set("dns_mode", e.target.value as ScanOptions["dns_mode"])
@@ -31,8 +57,20 @@ export default function NetworkOptions({
         <MenuItem value="secure">独立安全 DNS</MenuItem>
       </TextField>
       <TextField
+        {...field}
         select
         label="安全 DNS 服务"
+        slotProps={
+          cards
+            ? {
+                ...field?.slotProps,
+                select: {
+                  renderValue: (value) =>
+                    value === "google" ? "Google DNS" : "Cloudflare",
+                },
+              }
+            : undefined
+        }
         value={options.dns_provider || "cloudflare"}
         disabled={options.dns_mode === "system"}
         onChange={(e) =>
@@ -43,11 +81,12 @@ export default function NetworkOptions({
         <MenuItem value="google">Google Public DNS</MenuItem>
       </TextField>
       <TextField
+        {...field}
         label="本机代理（可选）"
         value={options.upstream_proxy || ""}
         placeholder="http://127.0.0.1:端口"
         onChange={(e) => set("upstream_proxy", e.target.value.trim())}
-        sx={{ gridColumn: "1 / -1" }}
+        sx={cards ? undefined : { gridColumn: "1 / -1" }}
       />
     </Box>
   );

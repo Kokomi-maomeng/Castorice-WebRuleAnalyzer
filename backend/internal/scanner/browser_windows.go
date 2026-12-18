@@ -9,9 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +27,6 @@ import (
 const procThreadAttributeJobList = 0x0002000d
 
 var (
-	devToolsPath        = regexp.MustCompile(`(?i)^/devtools/browser/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 	getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 	isProcessInJob      = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 )
@@ -91,7 +88,7 @@ func openScanBrowser(ctx context.Context, launch browserLaunch) (scanBrowser, er
 	stopScan := context.AfterFunc(ctx, cancelScan)
 	opened = true
 	return scanBrowser{
-		tab: scanTab,
+		tab: scanTab, endpoint: endpoint,
 		close: func() error {
 			defer windows.CloseHandle(process)
 			stopScan()
@@ -168,24 +165,6 @@ func waitDevToolsPort(ctx context.Context, job windows.Handle, profile string) (
 		case <-ticker.C:
 		}
 	}
-}
-
-func readDevToolsPort(profile string) (uint16, string) {
-	f, err := os.Open(filepath.Join(profile, "DevToolsActivePort"))
-	if err != nil {
-		return 0, ""
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 256))
-	fields := strings.Fields(string(data))
-	if err != nil || len(data) == 256 || len(fields) != 2 || !devToolsPath.MatchString(fields[1]) {
-		return 0, ""
-	}
-	port, err := strconv.ParseUint(fields[0], 10, 16)
-	if err != nil {
-		return 0, ""
-	}
-	return uint16(port), fields[1]
 }
 
 func devToolsProcess(job windows.Handle, port uint16) windows.Handle {

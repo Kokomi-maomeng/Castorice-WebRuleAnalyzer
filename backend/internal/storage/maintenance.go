@@ -36,8 +36,9 @@ func (s *Store) recoverInterrupted() error {
 		}
 		summary := &model.RequestSummary{}
 		if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(status>0),0),coalesce(sum(status>=400),0),
-			coalesce(sum(state='failed'),0),coalesce(sum(state='interrupted'),0) FROM requests WHERE task_id=?`,
-			task.ID).Scan(&summary.Responded, &summary.HTTPError, &summary.ConnectionFailed, &summary.Unfinished); err != nil {
+			coalesce(sum(state IN ('failed','timed_out')),0),coalesce(sum(state='timed_out'),0),
+			coalesce(sum(state='interrupted'),0) FROM requests WHERE task_id=?`,
+			task.ID).Scan(&summary.Responded, &summary.HTTPError, &summary.ConnectionFailed, &summary.TimedOut, &summary.Unfinished); err != nil {
 			return err
 		}
 		for i := range task.Pages {

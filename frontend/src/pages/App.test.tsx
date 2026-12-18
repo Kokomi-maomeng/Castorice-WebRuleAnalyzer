@@ -91,26 +91,53 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe("重置工作区", () => {
+  it("空白工作区内置加载示例，切换不会打开窗口或创建扫描", async () => {
+    render(<App />);
+    await screen.findByText("等待首次发现");
+    const open = vi.spyOn(window, "open");
+    fireEvent.click(screen.getByRole("tab", { name: "帮助" }));
+    const help = within(screen.getByRole("tabpanel", { name: "帮助" }));
+    expect(help.getByText("页面已打开，只有图片超时")).toBeVisible();
+    for (const [name, result] of [
+      ["样式超时", "已访问 1 页"],
+      ["主文档超时", "已访问 0 页"],
+      ["正常加载", "已访问 1 页"],
+    ]) {
+      fireEvent.click(help.getByRole("radio", { name }));
+      expect(help.getByText(result)).toBeVisible();
+    }
+    expect(help.queryByText("超时")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    expect(
+      mockAPI.mock.calls.some(
+        ([path, method]) => path === "/scans" && method === "POST",
+      ),
+    ).toBe(false);
+    fireEvent.click(screen.getByRole("tab", { name: "运行日志" }));
+    expect(screen.queryByRole("tabpanel", { name: "帮助" })).toBeNull();
+  });
   it("打开历史和重置工作区均保留下次采集的设置", async () => {
     render(<App />);
     await openHistory();
     fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
     const dialog = await screen.findByRole("dialog", { name: "软件设置" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "扫描配置" }));
     const modes = within(dialog).getByRole("tablist");
     expect(within(modes).getAllByRole("tab")).toHaveLength(3);
     expect(
-      within(dialog).getByRole("spinbutton", { name: "每页最长观察 / 秒" }),
+      within(dialog).getByRole("textbox", { name: "每页最长观察 / 秒" }),
     ).toBeInTheDocument();
     fireEvent.click(within(modes).getByRole("tab", { name: "深度" }));
     expect(
-      within(dialog).getByRole("spinbutton", { name: "探索深度" }),
+      within(dialog).getByRole("textbox", { name: "探索深度" }),
     ).toBeInTheDocument();
     fireEvent.click(within(modes).getByRole("tab", { name: "自行交互" }));
     expect(
-      within(dialog).queryByRole("spinbutton", { name: "每页最长观察 / 秒" }),
+      within(dialog).queryByRole("textbox", { name: "每页最长观察 / 秒" }),
     ).toBeNull();
     fireEvent.change(
-      within(dialog).getByRole("spinbutton", { name: "总时长 / 秒" }),
+      within(dialog).getByRole("textbox", { name: "总时长 / 秒" }),
       {
         target: { value: 200 },
       },
@@ -136,9 +163,10 @@ describe("重置工作区", () => {
     expect(screen.getByRole("radio", { name: "自行交互" })).toBeChecked();
     expect(summary).toHaveTextContent(/下次 · 自行交互 · 200s 上限/);
     fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
+    fireEvent.click(await screen.findByRole("button", { name: "扫描配置" }));
     expect(
-      await screen.findByRole("spinbutton", { name: "总时长 / 秒" }),
-    ).toHaveValue(200);
+      await screen.findByRole("textbox", { name: "总时长 / 秒" }),
+    ).toHaveValue("200");
   });
 
   async function openHistory() {
@@ -161,6 +189,64 @@ describe("重置工作区", () => {
     expect(screen.getByText("等待首次发现")).toBeInTheDocument();
     expect(mockAPI).not.toHaveBeenCalledWith("/scans/saved");
     await openHistory();
+  });
+
+  it("从已打开的页面筛选超时资源，仍能看到响应状态码", async () => {
+    const original = mockAPI.getMockImplementation()!;
+    const saved = {
+      ...task,
+      end_reason: "completed",
+      main_status: 200,
+      pages: [{ url: task.target_url, status: "visited", visits: 1 }],
+      summary: {
+        responded: 2,
+        connection_failed: 1,
+        timed_out: 1,
+        http_error: 0,
+        unfinished: 0,
+        visited_pages: 1,
+        failed_pages: 0,
+        blocked_pages: 0,
+        pending_pages: 0,
+      },
+    };
+    mockAPI.mockImplementation((path: string, ...args: unknown[]) => {
+      if (path.startsWith("/scans/history?"))
+        return Promise.resolve({ items: [saved], total: 1, finished_count: 1 });
+      if (path === "/scans/saved") return Promise.resolve(saved);
+      if (path.includes("/requests?") && path.includes("status=timed_out"))
+        return Promise.resolve({
+          items: [
+            {
+              id: "image",
+              time: task.started_at,
+              hostname: "example.com",
+              method: "GET",
+              resource_type: "Image",
+              status_code: 200,
+              state: "timed_out",
+              failure: "达到导航时限",
+            },
+          ],
+          total: 1,
+        });
+      return original(path, ...args);
+    });
+    render(<App />);
+    await openHistory();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "页面已打开 · 1 个资源超时，查看超时请求",
+      }),
+    );
+    const state = await screen.findByText("200 · 超时");
+    expect(
+      screen.getByRole("tab", { name: /已访问页面 \(1\)/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(state);
+    const detail = await screen.findByRole("dialog", { name: "请求详情" });
+    expect(within(detail).getByText("达到导航时限")).toBeInTheDocument();
+    expect(within(detail).getByText("超时")).toBeInTheDocument();
   });
 
   it("旧版脱敏历史保留结果，输入框等待重新填写域名", async () => {
@@ -413,6 +499,7 @@ it("在软件设置切换各模式参数，从标题栏单独打开网络诊断"
   await waitFor(() => expect(modeHint).not.toBeInTheDocument());
   const panel = within(config);
   expect(panel.queryByRole("button", { name: "网络诊断" })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "扫描配置" }));
   expect(panel.getByLabelText("每页最长观察 / 秒")).toBeInTheDocument();
   expect(panel.queryByLabelText("探索深度")).toBeNull();
   expect(panel.queryByLabelText("最多页面")).toBeNull();
@@ -458,6 +545,135 @@ it("在软件设置切换各模式参数，从标题栏单独打开网络诊断"
   await waitFor(() => expect(network).not.toBeInTheDocument());
 });
 
+describe("软件设置分区", () => {
+  async function openSettings() {
+    await screen.findByRole("textbox", { name: "要分析的网站" });
+    fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
+    const dialog = await screen.findByRole("dialog", { name: "软件设置" });
+    const panel = within(dialog);
+    const click = (name: string) =>
+      fireEvent.click(panel.getByRole("button", { name }));
+    return { dialog, panel, click };
+  }
+
+  it("折叠保留草稿，保存时展开有错误的分区", async () => {
+    render(<App />);
+    const { panel, click } = await openSettings();
+    expect(panel.getByRole("button", { name: "扫描配置" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(panel.queryByRole("tablist")).toBeNull();
+    click("扫描配置");
+    const timer = panel.getByRole("textbox", { name: "总时长 / 秒" });
+    fireEvent.change(timer, { target: { value: "0" } });
+    click("扫描配置");
+    expect(panel.queryByRole("tablist")).toBeNull();
+    click("保存设置");
+    expect(panel.getByRole("alert")).toHaveTextContent("请修正「总时长 / 秒」");
+    await waitFor(() => expect(timer).toHaveFocus());
+    fireEvent.change(timer, { target: { value: "90" } });
+    click("数据与日志");
+    const limit = panel.getByRole("textbox", {
+      name: "每个新任务保留的日志条数",
+    });
+    fireEvent.change(limit, { target: { value: "100001" } });
+    click("数据与日志");
+    expect(panel.queryByRole("combobox", { name: "默认导出格式" })).toBeNull();
+    click("保存设置");
+    await waitFor(() => expect(limit).toHaveFocus());
+    expect(mockAPI).not.toHaveBeenCalledWith(
+      "/settings",
+      "PUT",
+      expect.anything(),
+    );
+    expect(timer).toHaveValue("90");
+    fireEvent.change(limit, { target: { value: "0" } });
+    fireEvent.change(panel.getByRole("textbox", { name: "默认策略组" }), {
+      target: { value: "TEST" },
+    });
+    expect(
+      panel.getByRole("combobox", { name: "默认显示日志级别" }),
+    ).toHaveTextContent("INFO");
+    click("数据与日志");
+    click("保存设置");
+    await waitFor(() =>
+      expect(mockAPI).toHaveBeenCalledWith(
+        "/settings",
+        "PUT",
+        expect.objectContaining({
+          policy: "TEST",
+          task_event_limit: 0,
+          scan: expect.objectContaining({ max_seconds: 90 }),
+        }),
+      ),
+    );
+  });
+
+  it("主题可预览、取消并保存，旧版设置默认使用鸢尾紫", async () => {
+    render(<App />);
+    const { dialog, panel, click } = await openSettings();
+    click("主题风格");
+    const swatches = panel.getByRole("radiogroup", { name: "主题色彩" });
+    expect(within(swatches).getAllByRole("radio")).toHaveLength(10);
+    expect(panel.getByRole("radio", { name: "鸢尾紫" })).toBeChecked();
+    fireEvent.click(panel.getByRole("radio", { name: "深色" }));
+    fireEvent.click(panel.getByRole("radio", { name: "海湾蓝" }));
+    click("主题色彩");
+    expect(panel.queryByRole("radio", { name: "海湾蓝" })).toBeNull();
+    expect(panel.getByRole("radio", { name: "深色" })).toBeChecked();
+    click("取消");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(mockAPI).not.toHaveBeenCalledWith(
+      "/settings",
+      "PUT",
+      expect.anything(),
+    );
+    const next = await openSettings();
+    next.click("主题风格");
+    expect(next.panel.getByRole("radio", { name: "浅色" })).toBeChecked();
+    expect(next.panel.getByRole("radio", { name: "鸢尾紫" })).toBeChecked();
+    fireEvent.click(next.panel.getByRole("radio", { name: "跟随系统" }));
+    fireEvent.click(next.panel.getByRole("radio", { name: "深海青" }));
+    next.click("保存设置");
+    await waitFor(() => expect(next.dialog).not.toBeInTheDocument());
+    expect(mockAPI).toHaveBeenCalledWith(
+      "/settings",
+      "PUT",
+      expect.objectContaining({ theme: "system", theme_color: "teal" }),
+    );
+    expect(
+      (await openSettings()).panel.getByRole("button", { name: "主题风格" }),
+    ).toHaveAccessibleDescription("跟随系统 · 深海青");
+  });
+
+  it("清理会话不提交设置，项目链接在新窗口打开", async () => {
+    render(<App />);
+    const { panel, click } = await openSettings();
+    const project = panel.getByRole("link", { name: "GitHub 项目" });
+    expect(project).toHaveAttribute(
+      "href",
+      "https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer",
+    );
+    expect(project).toHaveAttribute("target", "_blank");
+    expect(project).toHaveAttribute("rel", "noopener noreferrer");
+    expect(panel.queryByRole("combobox", { name: "采集浏览器" })).toBeNull();
+    click("浏览器与会话");
+    expect(
+      panel.getByRole("combobox", { name: "采集浏览器" }),
+    ).toHaveTextContent("自动选择");
+    click("清理残留会话");
+    await waitFor(() =>
+      expect(mockAPI).toHaveBeenCalledWith("/browser/sessions", "DELETE"),
+    );
+    expect(mockAPI).not.toHaveBeenCalledWith(
+      "/settings",
+      "PUT",
+      expect.anything(),
+    );
+  });
+});
+
 it("开源规则库在同一弹窗内展开设置，软件设置没有规则库入口", async () => {
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
@@ -465,8 +681,8 @@ it("开源规则库在同一弹窗内展开设置，软件设置没有规则库�
   const browserHeading = within(settings).getByText("浏览器与会话");
   expect(
     browserHeading.compareDocumentPosition(
-      within(settings).getByText("扫描参数"),
-    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      within(settings).getByText("扫描配置"),
+    ) & Node.DOCUMENT_POSITION_PRECEDING,
   ).toBeTruthy();
   expect(
     within(settings).queryByRole("button", { name: /规则库|规则缓存/ }),

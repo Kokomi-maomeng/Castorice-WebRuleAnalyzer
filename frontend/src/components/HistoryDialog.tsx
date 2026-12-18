@@ -16,10 +16,9 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { CloseRounded, DeleteOutlineRounded } from "@mui/icons-material";
 import useRangeSelection from "../hooks/useRangeSelection";
-import { selectAllInList } from "../utils/selection";
+import { moveListFocus, selectAllInList } from "../utils/selection";
 import type { HistoryDeletion, HistoryPage, ScanTask } from "../types";
 import { api } from "../services/api";
 import {
@@ -67,10 +66,8 @@ export default function HistoryDialog(p: Props) {
   }>();
   const [deletionError, setDeletionError] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const results = useRef<HTMLDivElement>(null);
   const requestedQuery = useRef("");
   const mounted = useRef(true);
-  const { transitions } = useTheme();
   const selectableIDs = history.items
     .filter((task) => !active(task))
     .map((task) => task.id);
@@ -170,19 +167,7 @@ export default function HistoryDialog(p: Props) {
   }, [loading, p.open]);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
-    if (result?.page === undefined || transitions.duration.short === 0) return;
-    const animation = results.current?.animate?.(
-      [
-        { opacity: 0.78, transform: "translateY(3px)" },
-        { opacity: 1, transform: "translateY(0)" },
-      ],
-      {
-        duration: transitions.duration.short,
-        easing: transitions.easing.easeOut,
-      },
-    );
-    return () => animation?.cancel();
-  }, [result?.page, result?.query, transitions]);
+  }, [result?.page, result?.query]);
   function confirmRemoval(request: DeletionRequest, count: number) {
     setDeletion({ request, count });
     setDeletionError("");
@@ -282,21 +267,26 @@ export default function HistoryDialog(p: Props) {
               tabIndex={0}
               aria-label="历史列表"
               aria-busy={loading}
-              onKeyDown={(event) =>
+              onKeyDown={(event) => {
+                moveListFocus(event, [
+                  ".history-open",
+                  ".history-select input:not(:disabled)",
+                  ".history-delete:not(:disabled)",
+                ]);
                 selectAllInList(event, () => {
                   if (!busy && !loading)
                     setRecordsSelected(selectableIDs, true);
-                })
-              }
+                });
+              }}
             >
-              <div ref={results} className="history-results">
+              <div className="history-results">
                 {history.items.map((t) => {
                   const host = scanTargetLabel(t.target_url);
                   const completed = t.status === "completed";
                   const selectable = !active(t) && !busy;
                   return (
                     <Box
-                      className="history-record motion-row"
+                      className="history-record"
                       key={t.id}
                       sx={{
                         border: 1,
@@ -366,6 +356,9 @@ export default function HistoryDialog(p: Props) {
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
                             {`${modeNames[t.options.mode]} · ${t.domain_count} 个域名 · ${t.request_count} 条请求`}
+                            {t.summary?.timed_out
+                              ? ` · ${t.summary.timed_out} 条超时`
+                              : ""}
                           </Typography>
                         </span>
                       </ButtonBase>

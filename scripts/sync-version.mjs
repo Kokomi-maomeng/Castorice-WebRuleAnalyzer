@@ -6,6 +6,7 @@ const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid VERSION');
 const tag = 'v' + version.replace(/\.0$/, '');
 const check = process.argv.includes('--check');
+const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
 function update(file, content) {
   const target = path.join(root, file);
   if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === content) return;
@@ -22,10 +23,17 @@ for (const file of ['README.md', 'docs/README.md', 'docs/用户运行说明.md',
   update(file, previous.replace(pattern, '$1' + tag));
 }
 if (check) {
-  const entries = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').match(/^## v[\d.]+/gm) || [];
+  const entries = changelog.match(/^## v[\d.]+/gm) || [];
   const current = '## ' + tag;
   if (entries[0] !== current || entries.filter(line => line === current).length !== 1)
     throw new Error('Missing or duplicate current release in CHANGELOG.md');
+  if (/^## .*本地试用/.test(changelog.match(/^## .+$/m)?.[0] || ''))
+    throw new Error('Remove the preview label before release');
+  for (const file of ['README.md', 'SECURITY.md', 'docs/用户运行说明.md', 'docs/TEST-REPORT.md']) {
+    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    if (/仅供本地试用|本地试用验收/.test(text) || [...text.matchAll(/\bv\d+\.\d+(?:\.\d+)?\b/g)].some(([value]) => value !== tag))
+      throw new Error('Stale release reference in ' + file);
+  }
 }
 function json(file, mutate) {
   const obj = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));

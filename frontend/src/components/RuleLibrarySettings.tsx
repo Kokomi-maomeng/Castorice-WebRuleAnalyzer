@@ -1,3 +1,4 @@
+import { Tooltip } from "@mui/material";
 import { Box, Button, Link, Stack, Typography } from "@mui/material";
 import { DeleteOutlineRounded, BalanceRounded } from "@mui/icons-material";
 import type { RuleSource } from "../types";
@@ -48,22 +49,32 @@ export default function RuleLibrarySettings({
         </Typography>
         <DownloadMissing updates={updates} disabled={clearing} />
         <CheckSources updates={updates} disabled={clearing} />
-        <Button
-          className="library-clear"
-          color="error"
-          size="small"
-          aria-label="清理规则库"
-          title="清理规则库"
-          disabled={
+        <Tooltip
+          describeChild
+          title={
             clearing ||
-            !!updates.active ||
+            updates.active ||
             !sources.some((s) => s.category_count > 0)
+              ? ""
+              : "清理规则库"
           }
-          startIcon={<DeleteOutlineRounded />}
-          onClick={onClear}
         >
-          <span className="library-clear-text">清理规则库</span>
-        </Button>
+          <Button
+            className="library-clear"
+            color="error"
+            size="small"
+            aria-label="清理规则库"
+            disabled={
+              clearing ||
+              !!updates.active ||
+              !sources.some((s) => s.category_count > 0)
+            }
+            startIcon={<DeleteOutlineRounded />}
+            onClick={onClear}
+          >
+            <span className="library-clear-text">清理规则库</span>
+          </Button>
+        </Tooltip>
       </Stack>
       {sources.map((source) => {
         const summary = sourceSummary(source);

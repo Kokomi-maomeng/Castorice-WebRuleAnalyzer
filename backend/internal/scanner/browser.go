@@ -3,11 +3,14 @@ package scanner
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/browser"
@@ -16,7 +19,28 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+var devToolsPath = regexp.MustCompile(`(?i)^/devtools/browser/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func readDevToolsPort(profile string) (uint16, string) {
+	f, err := os.Open(filepath.Join(profile, "DevToolsActivePort"))
+	if err != nil {
+		return 0, ""
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 256))
+	fields := strings.Fields(string(data))
+	if err != nil || len(data) == 256 || len(fields) != 2 || !devToolsPath.MatchString(fields[1]) {
+		return 0, ""
+	}
+	port, err := strconv.ParseUint(fields[0], 10, 16)
+	if err != nil {
+		return 0, ""
+	}
+	return uint16(port), fields[1]
+}
+
 type scanBrowser struct {
+	endpoint  string
 	tab       context.Context
 	close     func() error
 	cleanExit func() bool

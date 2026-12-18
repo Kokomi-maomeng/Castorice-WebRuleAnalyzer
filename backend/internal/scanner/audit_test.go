@@ -9,6 +9,7 @@ import (
 
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 )
 
@@ -25,6 +26,46 @@ func TestPageCoverageSeparatesRedactedPages(t *testing.T) {
 	r.saveInteractivePage(navigationURL("https://example.com/#/articles?page=3"), model.PageRecord{Status: "visited"})
 	if len(r.task.Pages) != 3 || !r.pageLimit || r.task.Pages[0].Visits != 2 || r.task.Pages[1].Visits != 1 {
 		t.Fatalf("unexpected navigation coverage: %+v", r.task.Pages)
+	}
+}
+
+func TestInteractiveRoutesAfterPausedNavigation(t *testing.T) {
+	r := newRuntime(model.ScanTask{Options: model.ScanOptions{Mode: "interactive", MaxPages: 2}})
+	r.task.CurrentPage = "https://example.test/start"
+	r.saveInteractivePage(navigationURL(r.task.CurrentPage), model.PageRecord{Status: "visited"})
+	r.task.RecordingPaused = true
+	r.onEvent(&network.EventRequestWillBeSent{RequestID: "paused", Type: network.ResourceTypeDocument,
+		Request: &network.Request{URL: "https://example.test/private", Method: "GET"}})
+	r.onEvent(&network.EventResponseReceived{RequestID: "paused", Response: &network.Response{Status: 200}})
+	r.onEvent(&network.EventLoadingFinished{RequestID: "paused"})
+	r.onEvent(&page.EventNavigatedWithinDocument{URL: "https://example.test/hidden"})
+	if len(r.task.Pages) != 1 || len(r.requests) != 0 || r.task.CurrentPage != "https://example.test/start" {
+		t.Fatalf("paused document entered the recording: %+v", r.task)
+	}
+	r.task.RecordingPaused = false
+	r.onEvent(&page.EventNavigatedWithinDocument{URL: "https://example.test/resumed"})
+	if !r.pageLimit || len(r.task.Pages) != 2 || r.task.Pages[1].URL != "https://example.test/resumed" {
+		t.Fatalf("route after resuming was lost: %+v", r.task.Pages)
+	}
+}
+
+func TestInteractivePageLimitFreezesRoutes(t *testing.T) {
+	r := newRuntime(model.ScanTask{MainStatus: 200, Options: model.ScanOptions{Mode: "interactive", MaxPages: 2}})
+	r.rootTab.pageRequest = "main"
+	r.rootTab.pageURL = navigationURL("https://example.test/")
+	for _, path := range []string{"two", "three", "four"} {
+		r.onEvent(&page.EventNavigatedWithinDocument{URL: "https://example.test/" + path})
+	}
+	r.finishInteractiveDocument(&r.rootTab, nil, false)
+	r.onEvent(&page.EventNavigatedWithinDocument{URL: "https://example.test/late"})
+	r.onEvent(&page.EventNavigatedWithinDocument{URL: "https://example.test/"})
+	if len(r.task.Pages) != 2 || r.task.CurrentPage != "https://example.test/two" || r.task.Pages[0].Visits != 1 {
+		t.Fatalf("late route changed the capped page ledger: %+v", r.task)
+	}
+	select {
+	case <-r.pageLimitReached:
+	default:
+		t.Fatal("missing immediate page limit notification")
 	}
 }
 
@@ -108,12 +149,12 @@ func TestPageVisitsSurviveManySkippedLinks(t *testing.T) {
 func TestRoutesDuringInitialDocument(t *testing.T) {
 	for _, status := range []int{200, 503} {
 		r := newRuntime(model.ScanTask{MainStatus: status, Options: model.ScanOptions{Mode: "interactive", MaxPages: 4}})
-		r.pageRequest = "main"
-		r.pageURL = navigationURL("https://example.test/")
+		r.rootTab.pageRequest = "main"
+		r.rootTab.pageURL = navigationURL("https://example.test/")
 		for _, path := range []string{"", "a", "b", "a", "a"} {
 			r.onEvent(&page.EventNavigatedWithinDocument{URL: "https://example.test/" + path})
 		}
-		r.finishInteractiveDocument(nil, false)
+		r.finishInteractiveDocument(&r.rootTab, nil, false)
 		pages := r.task.Pages
 		if status == 200 && (len(pages) != 3 || pages[0].Visits != 1 || pages[1].Visits != 2 || pages[2].Visits != 1) {
 			t.Fatalf("wrong early route visits: %+v", pages)

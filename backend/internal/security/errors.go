@@ -86,12 +86,16 @@ func NavigationFailure(err error, status int, host string) *model.Diagnostic {
 		code, stage, message, hint = "dns_failed", "dns", "浏览器未能解析目标域名", "请运行网络诊断检查 DNS。"
 	case strings.Contains(text, "ERR_TUNNEL_") || strings.Contains(text, "ERR_PROXY_"):
 		code, stage, message, hint = "proxy_connection", "proxy", "代理连接未能建立", "检查本机代理监听地址和当前代理连接。"
-	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(text, "ERR_TIMED_OUT"):
-		code, stage, message, hint = "navigation_timeout", "navigation", "页面加载超过本次单页时间限制", "可增加单页等待时间，或切换到自行交互核对。"
+	case errors.Is(err, context.DeadlineExceeded) || BrowserTimeout(text):
+		code, stage, message, hint = "navigation_timeout", "navigation", "主文档加载超时", "未能确认主文档加载完成，可增加导航超时或切换到自行交互核对。"
 	case strings.Contains(text, "ERR_CONNECTION_CLOSED") || strings.Contains(text, "ERR_CONNECTION_RESET"):
 		code, stage, message, hint = "connection_closed", "connection", "连接被关闭或重置，未取得完整页面", "这不能证明域名拼写错误；请检查目标服务及代理路径。"
 	case strings.Contains(text, "ERR_CONNECTION_REFUSED"):
 		code, stage, message, hint = "connection_refused", "connection", "目标连接被拒绝", "检查网站端口与所选网络路径。"
 	}
 	return Explain(Fail(code, stage, message, hint, host, err))
+}
+
+func BrowserTimeout(text string) bool {
+	return strings.Contains(text, "ERR_TIMED_OUT") || strings.Contains(text, "ERR_CONNECTION_TIMED_OUT")
 }

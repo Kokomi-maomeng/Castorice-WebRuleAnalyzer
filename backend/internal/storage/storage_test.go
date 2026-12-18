@@ -74,6 +74,7 @@ func TestCrashRecoveryUpdatesDetailsAndKeepsRetainedEvents(t *testing.T) {
 	requests := []model.NetworkRequest{
 		{TaskID: task.ID, ID: "finished", StatusCode: 200, State: "finished"},
 		{TaskID: task.ID, ID: "failed", State: "failed"},
+		{TaskID: task.ID, ID: "timeout", State: "timed_out", StatusCode: 200, Failure: "资源超时"},
 		{TaskID: task.ID, ID: "pending", State: "pending"},
 		{TaskID: task.ID, ID: "responding", StatusCode: 404, State: "responding"},
 		{TaskID: task.ID, ID: "open", StatusCode: 101, State: "open"},
@@ -92,15 +93,18 @@ func TestCrashRecoveryUpdatesDetailsAndKeepsRetainedEvents(t *testing.T) {
 	saved, err := store.Task(task.ID)
 	if err != nil || saved.RecordingPaused || saved.Status != "failed" || saved.EndReason != "service_interrupted" ||
 		saved.Summary == nil || *saved.Summary != (model.RequestSummary{
-		Responded: 3, HTTPError: 1, ConnectionFailed: 1, Unfinished: 3, VisitedPages: 1, PendingPages: 2,
+		Responded: 4, HTTPError: 1, ConnectionFailed: 2, TimedOut: 1, Unfinished: 3, VisitedPages: 1, PendingPages: 2,
 	}) || saved.Pages[1].Status != "interrupted" || saved.Pages[2].Status != "interrupted" {
 		t.Fatalf("recovered task: %+v, %v", saved, err)
 	}
 	rows, _, err := store.Requests(task.ID, RequestFilter{})
-	if err != nil || len(rows) != 5 {
+	if err != nil || len(rows) != 6 {
 		t.Fatal(rows, err)
 	}
 	for _, row := range rows {
+		if row.ID == "timeout" && row.State == "timed_out" && row.Failure == "资源超时" {
+			continue
+		}
 		if row.ID != "finished" && row.ID != "failed" && (row.State != "interrupted" || row.Failure == "") {
 			t.Fatal("unrecovered request", row)
 		}

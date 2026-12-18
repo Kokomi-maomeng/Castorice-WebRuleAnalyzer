@@ -5,7 +5,7 @@ RUN cd frontend && npm ci --no-audit --no-fund
 COPY frontend/ frontend/
 COPY scripts/clean-frontend.mjs scripts/clean-frontend.mjs
 COPY scripts/prepare-frontend.mjs scripts/sync-version.mjs scripts/compress-frontend.mjs scripts/
-COPY VERSION README.md SECURITY.md ./
+COPY VERSION README.md SECURITY.md CHANGELOG.md ./
 COPY docs/README.md docs/用户运行说明.md docs/TEST-REPORT.md docs/
 COPY backend/internal/model/version.go backend/internal/model/version.go
 COPY backend/cmd/castorice/winres/winres.json backend/cmd/castorice/winres/winres.json

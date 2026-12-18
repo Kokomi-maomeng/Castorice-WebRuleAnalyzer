@@ -58,19 +58,19 @@
 
 .page-find-marker {
   position: absolute;
-  outline: 2px solid #d9831d;
-  background: rgb(255 179 71 / 36%);
+  outline: 2px solid var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 24%, transparent);
   border-radius: 2px;
 }
 
 ::highlight(castorice-find) {
-  color: #241803;
-  background: #ffe082;
+  color: inherit;
+  background: var(--app-find);
 }
 
 ::highlight(castorice-find-current) {
-  color: #241803;
-  background: #ffb347;
+  color: var(--app-on-primary);
+  background: var(--app-primary);
 }
 
 @container application (max-width: 300px) {

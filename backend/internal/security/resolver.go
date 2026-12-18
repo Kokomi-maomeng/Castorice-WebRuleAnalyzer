@@ -26,6 +26,12 @@ type dnsCache struct {
 	until time.Time
 }
 
+type dnsLookup struct {
+	done chan struct{}
+	ips  []netip.Addr
+	err  error
+}
+
 // AutoResolver falls back when a known synthetic Fake-IP is present and all
 // remaining answers are public. Genuine private/mixed answers are never
 // reinterpreted; the independently resolved result is revalidated by Policy. The
@@ -38,6 +44,7 @@ type AutoResolver struct {
 	client        *http.Client
 	mu            sync.Mutex
 	cache         map[string]dnsCache
+	inflight      map[string]*dnsLookup
 	AllowsAddress func(netip.Addr) bool
 }
 
@@ -90,12 +97,48 @@ func (r *AutoResolver) LookupNetIP(ctx context.Context, network, host string) ([
 			return ips, nil
 		}
 	}
-	r.mu.Lock()
-	cached, ok := r.cache[host]
-	r.mu.Unlock()
-	if ok && time.Now().Before(cached.until) {
-		return append([]netip.Addr{}, cached.ips...), nil
+	// Coalesce only the independent lookup. Each connection still checks its
+	// own system answers above and validates all addresses in Policy.Resolve.
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, DNSError(host, err)
+		}
+		r.mu.Lock()
+		if cached, ok := r.cache[host]; ok && time.Now().Before(cached.until) {
+			r.mu.Unlock()
+			return append([]netip.Addr{}, cached.ips...), nil
+		}
+		if other := r.inflight[host]; other != nil {
+			r.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, DNSError(host, ctx.Err())
+			case <-other.done:
+				// A cancelled leader does not cancel surviving callers.
+				if errors.Is(other.err, context.Canceled) || errors.Is(other.err, context.DeadlineExceeded) {
+					continue
+				}
+				return append([]netip.Addr{}, other.ips...), other.err
+			}
+		}
+		if r.inflight == nil {
+			r.inflight = make(map[string]*dnsLookup)
+		}
+		call := &dnsLookup{done: make(chan struct{})}
+		r.inflight[host] = call
+		r.mu.Unlock()
+
+		call.ips, call.err = r.resolveSecure(ctx, host)
+		r.mu.Lock()
+		delete(r.inflight, host)
+		close(call.done)
+		r.mu.Unlock()
+		// DialContext may reorder the slice for each caller.
+		return append([]netip.Addr{}, call.ips...), call.err
 	}
+}
+
+func (r *AutoResolver) resolveSecure(ctx context.Context, host string) ([]netip.Addr, error) {
 	if r.OnFallback != nil && !r.Independent {
 		r.OnFallback(host)
 	}

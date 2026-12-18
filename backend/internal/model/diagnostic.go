@@ -14,6 +14,7 @@ type Diagnostic struct {
 type RequestSummary struct {
 	Responded        int `json:"responded"`
 	ConnectionFailed int `json:"connection_failed"`
+	TimedOut         int `json:"timed_out,omitempty"` // Subset of failed requests, including HTTP responses with an incomplete body.
 	HTTPError        int `json:"http_error"`
 	Unfinished       int `json:"unfinished"`
 	VisitedPages     int `json:"visited_pages"`

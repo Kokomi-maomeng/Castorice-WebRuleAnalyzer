@@ -247,6 +247,7 @@ try {
  assert((await page.locator('.export-dialog .preview-row').first().evaluate(e => getComputedStyle(e).transitionDuration)).split(',').every(duration => duration.trim() === '0s'));
  await page.getByRole('button', { name: '关闭导出', exact: true }).click();
  await page.getByRole('button', { name: '软件设置', exact: true }).click();
+ await page.getByRole('button', {name:'扫描配置',exact:true}).click();
  assert.equal(await page.locator('.MuiSwitch-switchBase').first().evaluate(e => getComputedStyle(e).transitionDuration), '0s');
  await page.emulateMedia({ reducedMotion: 'no-preference' });
  assert.notEqual(await page.locator('.MuiSwitch-switchBase').first().evaluate(e => getComputedStyle(e).transitionDuration), '0s');

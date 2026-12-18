@@ -10,7 +10,7 @@ export const scanModeDescriptions: Record<Mode, string> = {
   quick: "加载一个页面，短暂观察它发出的网络请求，随后自动结束",
   explore: "从起始页自动访问同源链接，按深度和页数限制采集，不提交表单",
   interactive:
-    "打开受控浏览器，由你在当前标签页操作。可以暂停和继续记录，到达上限时自动结束",
+    "在受控浏览器中操作，打开新标签页会继续记录。不同地址分别计数，重访不占新名额",
 };
 
 export default function ScanModeSelect({

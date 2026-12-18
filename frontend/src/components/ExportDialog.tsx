@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Tooltip } from "@mui/material";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Alert,
   Autocomplete,
@@ -51,7 +59,7 @@ import type {
 import { api, copy, download } from "../services/api";
 import useRuleUpdates from "../hooks/useRuleUpdates";
 import useRangeSelection from "../hooks/useRangeSelection";
-import { selectAllInList } from "../utils/selection";
+import { moveListFocus, selectAllInList } from "../utils/selection";
 import { errorMessage, ruleCatalogKey, tipText } from "../utils/format";
 import ExportPopover, { type ExportMenu, RuleDownloads } from "./ExportPopover";
 import ContextHelp from "./ContextHelp";
@@ -540,13 +548,13 @@ export default function ExportDialog(p: Props) {
   useEffect(() => {
     if (page !== actualPage) setPage(actualPage);
   }, [page, actualPage]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     entryScroll.current?.scrollTo?.(0, 0);
   }, [actualPage, pageSize, query, stateFilter]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setContentPage(0);
   }, [result?.content]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     contentScroll.current?.scrollTo?.(0, 0);
   }, [actualContentPage, lineSize]);
   const hasRuleCategories = categories.length > 0;
@@ -735,7 +743,7 @@ export default function ExportDialog(p: Props) {
             />
           </Box>
           {mode === "merged" && (
-            <Box className="export-library motion-panel">
+            <Box className="export-library">
               <Box className="export-category-row">
                 <Autocomplete
                   multiple
@@ -789,13 +797,17 @@ export default function ExportDialog(p: Props) {
                       {values.map((c, index) => {
                         const { key, ...props } = getItemProps({ index });
                         return (
-                          <Chip
+                          <Tooltip
                             key={key}
-                            {...props}
-                            label={`${c.name} · ${c.source}`}
+                            describeChild
                             title={`${c.name} · ${c.source}`}
-                            size="small"
-                          />
+                          >
+                            <Chip
+                              {...props}
+                              label={`${c.name} · ${c.source}`}
+                              size="small"
+                            />
+                          </Tooltip>
                         );
                       })}
                     </Box>
@@ -893,6 +905,8 @@ export default function ExportDialog(p: Props) {
         <Box className="export-preview-header" sx={{ borderColor: "divider" }}>
           <Box className="export-preview-tabs">
             <Tabs
+              aria-label="导出预览"
+              selectionFollowsFocus
               value={tab}
               onChange={(_, value) => {
                 setTab(value);
@@ -912,18 +926,22 @@ export default function ExportDialog(p: Props) {
               />
             </Tabs>
             {tab === 1 && (
-              <IconButton
-                size="small"
-                aria-label="编辑文件内容"
-                aria-pressed={editing}
-                aria-controls="export-content"
-                title={editing ? "退出编辑" : "编辑文件内容"}
-                color={editing ? "primary" : "default"}
-                disabled={!editing && !fresh}
-                onClick={toggleEditing}
+              <Tooltip
+                describeChild
+                title={editing ? "退出编辑" : fresh ? "编辑文件内容" : ""}
               >
-                <EditRounded fontSize="small" />
-              </IconButton>
+                <IconButton
+                  size="small"
+                  aria-label="编辑文件内容"
+                  aria-pressed={editing}
+                  aria-controls="export-content"
+                  color={editing ? "primary" : "default"}
+                  disabled={!editing && !fresh}
+                  onClick={toggleEditing}
+                >
+                  <EditRounded fontSize="small" />
+                </IconButton>
+              </Tooltip>
             )}
           </Box>
           <Stack direction="row" className="export-summary">
@@ -1002,7 +1020,7 @@ export default function ExportDialog(p: Props) {
             role="tabpanel"
             id="export-entries"
             aria-labelledby="export-entries-tab"
-            className="preview-panel motion-panel"
+            className="preview-panel"
             aria-busy={loading}
             onKeyDown={(event) =>
               selectAllInList(event, () => {
@@ -1052,6 +1070,11 @@ export default function ExportDialog(p: Props) {
               className="preview-scroll scroll-region"
               role="region"
               aria-label="预览条目列表"
+              onKeyDown={(event) =>
+                moveListFocus(event, [
+                  "tbody input[type=checkbox]:not(:disabled)",
+                ])
+              }
               tabIndex={0}
             >
               <Table size="small" stickyHeader sx={{ tableLayout: "fixed" }}>
@@ -1202,7 +1225,7 @@ export default function ExportDialog(p: Props) {
             id="export-content"
             aria-labelledby="export-content-tab"
             aria-busy={loading}
-            className="preview-panel motion-panel"
+            className="preview-panel"
           >
             {manualCopy ? (
               <>

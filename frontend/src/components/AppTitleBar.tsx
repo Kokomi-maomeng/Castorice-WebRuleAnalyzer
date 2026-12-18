@@ -125,12 +125,9 @@ export default function AppTitleBar({
         </Box>
         <Box className="titlebar-zoom" role="group" aria-label="界面缩放">
           {!zoomSupported ? (
-            <Typography
-              variant="caption"
-              title="请使用浏览器菜单或快捷键调节缩放"
-            >
-              浏览器缩放
-            </Typography>
+            <Tooltip describeChild title="请使用浏览器菜单或快捷键调节缩放">
+              <Typography variant="caption">浏览器缩放</Typography>
+            </Tooltip>
           ) : (
             <>
               <IconButton
@@ -199,34 +196,38 @@ export default function AppTitleBar({
         </Box>
         {desktop && (
           <Box className="window-buttons" sx={{ borderColor: "divider" }}>
-            <IconButton
-              title="最小化"
-              aria-label="最小化"
-              onClick={() => desktop.command("minimize")}
-            >
-              <MinimizeRounded
-                sx={{ fontSize: 17, transform: "translateY(-3px)" }}
-              />
-            </IconButton>
-            <IconButton
-              title={maximized ? "还原" : "最大化"}
-              aria-label={maximized ? "还原" : "最大化"}
-              onClick={() => desktop.command("toggle-maximize")}
-            >
-              {maximized ? (
-                <FilterNoneRounded sx={{ fontSize: 14 }} />
-              ) : (
-                <CropSquareRounded sx={{ fontSize: 18 }} />
-              )}
-            </IconButton>
-            <IconButton
-              className="window-close"
-              title="关闭窗口"
-              aria-label="关闭窗口"
-              onClick={() => desktop.command("close")}
-            >
-              <CloseRounded sx={{ fontSize: 18 }} />
-            </IconButton>
+            <Tooltip describeChild title="最小化">
+              <IconButton
+                aria-label="最小化"
+                onClick={() => desktop.command("minimize")}
+              >
+                <MinimizeRounded
+                  sx={{ fontSize: 17, transform: "translateY(-3px)" }}
+                />
+              </IconButton>
+            </Tooltip>
+            <Tooltip describeChild title={maximized ? "还原" : "最大化"}>
+              <IconButton
+                aria-label={maximized ? "还原" : "最大化"}
+                onClick={() => desktop.command("toggle-maximize")}
+              >
+                {maximized ? (
+                  <FilterNoneRounded sx={{ fontSize: 14 }} />
+                ) : (
+                  <CropSquareRounded sx={{ fontSize: 18 }} />
+                )}
+              </IconButton>
+            </Tooltip>
+            <Tooltip describeChild title="关闭窗口">
+              <IconButton
+                className="window-close"
+
+                aria-label="关闭窗口"
+                onClick={() => desktop.command("close")}
+              >
+                <CloseRounded sx={{ fontSize: 18 }} />
+              </IconButton>
+            </Tooltip>
           </Box>
         )}
       </Toolbar>
