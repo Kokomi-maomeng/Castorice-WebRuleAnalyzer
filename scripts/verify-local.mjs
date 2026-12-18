@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { verifyModes, verifyPageFind, verifyResponsive, verifyRuleLibrary } from './verify-responsive.mjs';
+import { verifyModes, verifyPageFind, verifyResponsive, verifyRuleLibrary, verifySettings } from './verify-responsive.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
@@ -101,6 +101,10 @@ async function verifyHistoryLayout(page, baseTask) {
       return Math.abs((field.top + field.height / 2) - (label.top + label.height / 2)) <= 1.5;
     }), 'History text field label is vertically centered');
     const first = dialog.getByRole('button', { name: '打开历史 entry-0.example.com' });
+    await first.press('ArrowDown');
+    assert(await dialog.getByRole('button', { name: '打开历史 entry-1.example.com' }).evaluate(e => e === document.activeElement));
+    await page.keyboard.press('Home');
+    assert(await first.evaluate(e => e === document.activeElement));
     await first.click({ modifiers: ['Control'] });
     await dialog.getByRole('button', { name: '打开历史 entry-4.example.com' }).click({ modifiers: ['Shift'] });
     assert.equal(await dialog.locator('.history-content input:checked').count(), 5, 'Shift includes every visible record in the range');
@@ -165,6 +169,7 @@ async function verify(name, fixturePort) {
     assert.equal(await page.getByText(/从站点首页开始/).count(), 0);
     assert.equal(await page.getByRole('button', {name:'开源规则库'}).innerText(), '开源规则库');
     await verifyModes(page);
+    await verifySettings(page);
     await target.fill('example.com');
     await target.press('Control+a');
     assert(await target.evaluate(input => input.selectionStart === 0 && input.selectionEnd === input.value.length), 'Address text keeps native select-all');
@@ -189,6 +194,10 @@ async function verify(name, fixturePort) {
     }
     await target.fill('');
     await page.getByRole('button', { name: '软件设置' }).click();
+    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: '软件设置' });
+    const browserSection = settings.getByRole('button', { name: '浏览器与会话' });
+    await browserSection.click();
     const picker = page.getByRole('combobox', { name: '采集浏览器' });
     await picker.waitFor();
     if (await picker.isEnabled()) {
@@ -199,18 +208,25 @@ async function verify(name, fixturePort) {
       await page.getByRole('option', {name: '自动选择'}).click();
       assert.equal(await picker.innerText(), '自动选择');
     }
-    await page.getByRole('spinbutton', { name: '每页最长观察 / 秒' }).fill('1');
+    await page.getByRole('textbox', { name: '每页最长观察 / 秒' }).fill('1');
     await page.getByRole('button', { name: '保存设置' }).click();
+    await settings.waitFor({ state: 'hidden' });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
     await page.getByRole('button', { name: '软件设置' }).click();
-    const settings = page.getByRole('dialog', { name: '软件设置' });
-    if (await picker.isEnabled()) assert.equal(await picker.innerText(), '自动选择');
-    const theme = settings.getByRole('combobox', { name: '主题' });
-    await theme.click();
-    await page.getByRole('option', { name: '跟随系统' }).click();
-    assert.equal(await theme.locator('svg').count(), 1, 'Theme value has an icon');
-    await settings.getByRole('button', { name: '查看扫描参数生效范围' }).click();
-    await page.getByRole('tooltip').filter({ hasText: '保存后的参数用于之后启动的扫描' }).waitFor();
+    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
+    await browserSection.click();
+    // WebKit returns empty innerText while the section still has zero height.
+    await picker.waitFor();
+    if (await picker.isEnabled()) {
+      await waitFor(async () => (await picker.innerText()) === '自动选择', 'Saved automatic browser selection');
+    }
+    const appearance = settings.getByRole('button', { name: '主题风格' });
+    await appearance.click();
+    const system = settings.getByRole('radio', { name: '跟随系统' });
+    await system.check();
+    assert.equal(await system.locator('..').locator('svg').count(), 1, 'Theme value has an icon');
+    await settings.getByRole('button', { name: '查看扫描配置生效范围' }).click();
+    await page.getByRole('tooltip').filter({ hasText: '保存后的配置用于之后启动的扫描' }).waitFor();
     await settings.getByRole('button', { name: '保存设置' }).click();
     await waitFor(() => page.locator('body').evaluate(node => getComputedStyle(node).colorScheme === 'dark'), 'Follow system theme');
     await settings.waitFor({ state: 'hidden' });
@@ -225,20 +241,25 @@ async function verify(name, fixturePort) {
     await page.keyboard.press('Control+=');
     await zoom(125).waitFor();
     await page.getByRole('button', { name: '软件设置' }).click();
-    await theme.waitFor();
-    await theme.scrollIntoViewIfNeeded();
-    const themeHandle = await theme.elementHandle();
-    await theme.click();
-    const systemOption = page.getByRole('option', { name: '跟随系统' });
-    await systemOption.waitFor();
+    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
+    const provider = settings.getByRole('combobox', { name: '安全 DNS 服务' });
+    await provider.waitFor();
+    await provider.scrollIntoViewIfNeeded();
+    const providerHandle = await provider.elementHandle();
+    await provider.click();
+    const providerOption = page.getByRole('option', { name: 'Cloudflare' });
+    await providerOption.waitFor();
     await delay(180);
-    const anchor = await themeHandle.evaluate(node => node.parentElement.getBoundingClientRect().toJSON());
-    const menu = await systemOption.evaluate(node => node.closest('.MuiPopover-paper').getBoundingClientRect().toJSON());
+    const anchor = await providerHandle.evaluate(node => node.parentElement.getBoundingClientRect().toJSON());
+    const menu = await providerOption.evaluate(node => node.closest('.MuiPopover-paper').getBoundingClientRect().toJSON());
     assert(
       Math.abs(anchor.left + anchor.width / 2 - menu.left - menu.width / 2) < 5 &&
       Math.abs(anchor.bottom - menu.top) < 5,
-      `Theme menu remains anchored at 125% zoom: ${JSON.stringify({ anchor, menu })}`,
+      `DNS menu remains anchored at 125% zoom: ${JSON.stringify({ anchor, menu })}`,
     );
+    await waitFor(() => providerHandle.evaluate(node => !!node.closest('.MuiCollapse-entered')), 'Scan settings finish expanding');
+    const settled = await providerHandle.evaluate(node => node.parentElement.getBoundingClientRect().bottom);
+    assert(Math.abs(settled - menu.top) < 5, `DNS menu moved during expansion: ${JSON.stringify({ settled, menu })}`);
     await page.keyboard.press('Escape');
     await settings.getByRole('button', { name: '关闭设置' }).click();
     await settings.waitFor({ state: 'hidden' });
@@ -248,7 +269,8 @@ async function verify(name, fixturePort) {
     await zoom(100).waitFor();
 
     await page.getByRole('button', { name: '软件设置' }).click();
-    assert.equal(await page.getByRole('spinbutton', { name: '每页最长观察 / 秒' }).inputValue(), '1');
+    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
+    assert.equal(await page.getByRole('textbox', { name: '每页最长观察 / 秒' }).inputValue(), '1');
     await page.getByRole('button', { name: '关闭设置' }).click();
     await page.getByRole('button', { name: '网络诊断' }).click();
     const network = page.getByRole('dialog', { name: '网络诊断' });
@@ -294,17 +316,27 @@ async function verify(name, fixturePort) {
     assert(all.items.some(({ url }) => url === `http://scan.test:${fixturePort}/`), 'Scan started from the site root');
     assert(!JSON.stringify(await request(`/scans/${id}`)).includes('discard-this'), 'Pasted path did not enter the record');
     const tabs = await page.getByRole('tablist', { name: '采集分析视图' }).getByRole('tab').allTextContents();
-    assert.deepEqual(tabs.map(label => label.replace(/\s*\(\d+\)$/, '')), ['抓取流程', '网络请求', '已访问页面', '运行日志']);
+    assert.deepEqual(tabs.map(label => label.replace(/\s*\(\d+\)$/, '')), ['抓取流程', '网络请求', '已访问页面', '运行日志', '帮助']);
     await page.getByRole('tab', { name: /已访问页面/ }).click();
     const pages = page.getByRole('table', { name: '已访问页面' });
     await pages.getByText('访问次数').waitFor();
+    await pages.getByText('首次访问').waitFor();
+    assert.equal(await pages.getByText('最近状态').count(),0);
+    const firstVisit = pages.locator('tbody tr').first().locator('time');
+    const firstDocument = all.items.find(r => r.resource_type === 'Document' && r.url === 'http://scan.test:' + fixturePort + '/');
+    assert.equal(await firstVisit.getAttribute('datetime'), firstDocument.time);
+    const firstTime = await firstVisit.innerText();
     assert.equal(await pages.locator('tbody tr').first().locator('td').last().innerText(), '1');
     await page.getByRole('tab', { name: /网络请求/ }).click();
     const widths = await page.locator('.request-filters > *').evaluateAll(fields => fields.map(field => field.clientWidth));
     assert(widths[0] > widths[1] && widths[1] === widths[2] && widths[2] === widths[3], 'Request dropdowns leave room for the host');
     const requestIndex = all.items.findIndex(item => item.url.endsWith('/api/data?token=fixture-secret'));
     assert(requestIndex >= 0);
-    await page.locator('#analysis-requests tbody tr').nth(requestIndex).click();
+    const requests = page.locator('#analysis-requests tbody tr');
+    assert.equal(await requests.nth(all.items.indexOf(firstDocument)).locator('time').innerText(), firstTime);
+    await requests.first().press('ArrowDown');
+    assert(await requests.nth(1).evaluate(e => e === document.activeElement));
+    await requests.nth(requestIndex).press('Enter');
     const detail = page.getByRole('dialog', {name:'请求详情'});
     await detail.getByText(all.items[requestIndex].url, {exact:true}).waitFor();
     assert.equal(await detail.getByText(/任务 ID|URL（脱敏）/).count(), 0);

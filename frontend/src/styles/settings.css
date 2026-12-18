@@ -1,0 +1,521 @@
+.software-settings-dialog .MuiDialog-container {
+  align-items: flex-start;
+  padding-block: max(0px, (var(--app-viewport-height) - 812px) / 2);
+}
+.software-settings-dialog .MuiDialog-paper {
+  --settings-pad: 24px;
+  --settings-gap: 12px;
+  --settings-muted: color-mix(in srgb, currentColor 70%, transparent);
+  --settings-outline: color-mix(in srgb, var(--app-primary) 25%, transparent);
+  --settings-hover: color-mix(in srgb, var(--app-primary) 7%, transparent);
+  max-width: 800px;
+  height: auto;
+  border-radius: 26px;
+  background-image: none;
+  background-color: color-mix(
+    in srgb,
+    var(--app-primary) 3%,
+    var(--app-surface)
+  );
+}
+.software-settings-dialog .dialog-heading.MuiDialogTitle-root {
+  padding: 16px var(--settings-pad) 10px;
+  font-size: 1.27rem;
+  font-weight: 700;
+}
+.software-settings-dialog .MuiDialogTitle-root .MuiIconButton-root {
+  color: var(--app-primary);
+}
+.software-settings-dialog .settings-content.MuiDialogContent-root {
+  padding: 0 var(--settings-pad);
+  container: settings / inline-size;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scroll-padding-block: 4px;
+}
+.software-settings-dialog .MuiDialogActions-root {
+  border-top: 1px solid var(--app-divider);
+  padding: 12px var(--settings-pad) 16px;
+  gap: 10px;
+}
+.software-settings-dialog .MuiDialogActions-root .MuiButton-root {
+  min-height: 40px;
+  padding-inline: 19px;
+  border-radius: 24px;
+}
+.settings-error.MuiAlert-root {
+  flex-shrink: 0;
+  margin-inline: var(--settings-pad);
+  max-height: 25%;
+  overflow: auto;
+}
+.settings-section + .settings-section,
+.settings-body > .settings-section:first-child {
+  border-top: 1px solid var(--app-divider);
+}
+/* Focusing a field mid-expansion must only scroll the settings pane.
+   A temporary scroll offset here would move the field under its open menu. */
+.settings-section > .MuiCollapse-root:not(.MuiCollapse-entered) {
+  overflow: clip;
+}
+.settings-toggle.MuiButtonBase-root {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 14px;
+  border-radius: 14px;
+  padding: 11px 6px;
+  min-height: 68px;
+  text-align: left;
+  transition: background var(--motion-quick) var(--motion-ease);
+}
+.settings-toggle:hover,
+.settings-toggle.Mui-focusVisible {
+  background: var(--settings-hover);
+}
+.settings-toggle.Mui-focusVisible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
+}
+.theme-option:has(input:focus-visible) {
+  outline: 2px dashed var(--app-primary);
+  outline-offset: 1px;
+}
+.settings-toggle > svg:first-child {
+  color: var(--app-primary);
+  font-size: 1.375rem;
+}
+.settings-toggle .disclosure-arrow {
+  color: var(--settings-muted);
+  font-size: 1.25rem;
+}
+.settings-caption {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.settings-caption strong {
+  font-size: 0.96rem;
+  font-weight: 650;
+}
+.settings-caption > span {
+  color: var(--settings-muted);
+}
+.settings-body {
+  padding: 0 2px 14px;
+}
+.settings-subsections {
+  margin-inline: clamp(10px, 4cqi, 30px);
+  padding: 0;
+  container: settings / inline-size;
+}
+.settings-body .settings-toggle.MuiButtonBase-root {
+  min-height: 62px;
+  padding-block: 9px;
+}
+.settings-body .settings-caption strong {
+  font-size: 0.9rem;
+}
+.settings-body .settings-toggle > svg:first-child {
+  color: var(--settings-muted);
+  font-size: 1.25rem;
+}
+.scan-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--settings-gap);
+}
+.scan-network {
+  margin-block: 5px 10px;
+}
+.scan-network > :last-child,
+.scan-numbers > :last-child:nth-child(4n + 3) {
+  grid-column: span 2;
+}
+.settings-field .MuiFilledInput-root {
+  min-height: 72px;
+  border-radius: 14px;
+  background: var(--app-surface);
+  box-shadow: inset 0 0 0 1px var(--settings-outline);
+  transition:
+    background var(--motion-quick),
+    box-shadow var(--motion-quick);
+}
+.settings-field .MuiFilledInput-root:where(:hover:not(.Mui-disabled)) {
+  background: var(--settings-hover);
+  box-shadow: inset 0 0 0 1px var(--app-primary);
+}
+.settings-field .MuiFilledInput-root.Mui-focused {
+  background: var(--app-surface);
+  box-shadow: inset 0 0 0 2px var(--app-primary);
+}
+.settings-field .MuiFilledInput-root.Mui-error:not(.Mui-disabled) {
+  box-shadow: inset 0 0 0 2px var(--app-error);
+}
+.settings-field .MuiFilledInput-root.Mui-disabled {
+  background: var(--settings-hover);
+}
+.settings-field .MuiInputLabel-root.MuiInputLabel-shrink {
+  transform: translate(13px, 10px);
+  font-size: 0.79rem;
+  line-height: 18px;
+  max-width: calc(100% - 22px);
+}
+.settings-field .MuiFilledInput-root .MuiFilledInput-input {
+  padding-block: 32px 10px;
+  padding-left: 13px;
+  min-width: 0;
+  line-height: 24px;
+  font-size: 0.91rem;
+  font-weight: 550;
+}
+.settings-field .MuiFilledInput-root input[inputmode="numeric"] {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.08rem;
+  font-weight: 650;
+  padding-right: 0;
+}
+.scan-range {
+  pointer-events: none;
+  white-space: nowrap;
+  align-self: flex-end;
+  margin-bottom: 15px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--settings-muted);
+}
+.settings-field .Mui-error .scan-range {
+  color: var(--app-error);
+}
+.settings-field .MuiSelect-icon {
+  top: auto;
+  bottom: 11px;
+}
+.browser-controls,
+.settings-defaults {
+  display: grid;
+  align-items: start;
+  gap: 18px var(--settings-gap);
+  padding-top: 10px;
+}
+.browser-controls {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.browser-controls > .MuiButton-root {
+  min-height: 40px;
+  border-radius: 12px;
+}
+.settings-defaults {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  padding-top: 4px;
+  gap: var(--settings-gap);
+}
+.defaults-group {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 10px;
+  border: 1px solid var(--app-divider);
+  background: var(--settings-hover);
+  border-radius: 18px;
+  padding: 14px;
+}
+.defaults-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+.defaults-heading h3 {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  color: var(--app-primary);
+  margin: 0;
+}
+.defaults-heading .MuiTypography-caption {
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.theme-modes,
+.theme-colors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--settings-gap);
+}
+.theme-colors {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px 6px;
+}
+.theme-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: center;
+  border-radius: 15px;
+  cursor: pointer;
+}
+.theme-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.theme-option:hover {
+  background: var(--settings-hover);
+}
+.theme-modes .theme-option {
+  box-shadow: inset 0 0 0 1px var(--settings-outline);
+  padding: 8px;
+}
+.theme-modes .theme-option:has(input:checked) {
+  box-shadow: inset 0 0 0 2px var(--app-primary);
+}
+.theme-option:has(input:checked) {
+  font-weight: 650;
+  color: var(--app-primary);
+}
+.theme-mode-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.theme-mode-name .MuiSvgIcon-root {
+  font-size: 1.1rem;
+}
+.theme-preview {
+  --light: color-mix(in srgb, var(--preview-light-color) 4%, white);
+  --dark: color-mix(in srgb, var(--preview-dark-color) 11%, black);
+  --light-accent: color-mix(
+    in srgb,
+    var(--preview-light-color) 19%,
+    var(--light)
+  );
+  --dark-accent: color-mix(in srgb, var(--preview-dark-color) 44%, var(--dark));
+  display: grid;
+  grid-template-columns: 1fr 3fr;
+  grid-template-rows: 2fr 3fr;
+  gap: 5px;
+  padding: 8px;
+  width: 100%;
+  height: clamp(54px, 11cqi, 84px);
+  border-radius: 10px;
+  background: linear-gradient(to right, var(--light) 50%, var(--dark) 50%);
+}
+.theme-preview i {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--light-accent), var(--dark-accent));
+}
+.theme-preview i:first-child {
+  grid-row: span 2;
+}
+.preview-light {
+  background: var(--light);
+}
+.preview-dark {
+  background: var(--dark);
+}
+.preview-light i {
+  background: color-mix(in srgb, var(--light) 85%, var(--dark));
+}
+.preview-dark i {
+  background: color-mix(in srgb, var(--dark) 84%, var(--light));
+}
+.preview-light i:last-child {
+  background: var(--light-accent);
+}
+.preview-dark i:last-child {
+  background: var(--dark-accent);
+}
+.theme-dot,
+.theme-swatch {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 24%);
+}
+.theme-dot {
+  width: 18px;
+  height: 18px;
+  outline: 2px solid var(--settings-outline);
+  outline-offset: 2px;
+}
+.theme-swatch {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: white;
+}
+.theme-option:has(input:checked) .theme-swatch {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+.settings-version,
+.settings-version .MuiLink-root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.settings-version {
+  margin-right: auto;
+  gap: 14px;
+}
+.settings-version .MuiLink-root {
+  min-height: 32px;
+  font-weight: 600;
+}
+@container application (max-width: 620px) {
+  .software-settings-dialog .MuiDialog-paper {
+    --settings-pad: 14px;
+    --settings-gap: 8px;
+    border-radius: 18px;
+  }
+  .settings-version .MuiTypography-caption span {
+    display: none;
+  }
+  .software-settings-dialog .MuiDialogActions-root .MuiButton-root {
+    padding-inline: 12px;
+    min-width: 0;
+  }
+}
+@container application (max-width: 410px) {
+  .settings-version .MuiLink-root span,
+  .settings-version .MuiLink-root svg:last-child {
+    display: none;
+  }
+  .settings-version {
+    gap: 4px;
+  }
+  .settings-version .MuiLink-root {
+    width: 34px;
+    justify-content: center;
+  }
+}
+@container settings (max-width: 640px) {
+  .scan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scan-numbers > :last-child:nth-child(odd) {
+    grid-column: span 2;
+  }
+}
+@container settings (max-width: 570px) {
+  .settings-defaults {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .defaults-group {
+    padding: 10px;
+  }
+}
+@container settings (max-width: 490px) {
+  .settings-toggle.MuiButtonBase-root {
+    gap: 9px;
+    padding-inline: 3px;
+  }
+  .theme-preview {
+    padding: 5px;
+    gap: 3px;
+  }
+  .theme-option {
+    padding-inline: 2px;
+    font-size: 0.77rem;
+  }
+  .theme-modes .theme-option {
+    padding: 6px;
+  }
+  .theme-swatch {
+    width: 36px;
+    height: 36px;
+  }
+  .theme-mode-name {
+    gap: 3px;
+  }
+  .browser-controls > .MuiButton-root {
+    padding-inline: 9px;
+  }
+}
+@container settings (max-width: 340px) {
+  .theme-mode-name .MuiSvgIcon-root,
+  .browser-controls .MuiButton-startIcon {
+    display: none;
+  }
+  .theme-colors {
+    gap: 6px 2px;
+  }
+  .settings-field .MuiFilledInput-root .MuiFilledInput-input {
+    padding-left: 9px;
+    font-size: 0.82rem;
+  }
+  .settings-field .MuiInputLabel-root.MuiInputLabel-shrink {
+    transform: translate(9px, 10px);
+    font-size: 0.74rem;
+  }
+  .scan-range {
+    font-size: 0.72rem;
+  }
+}
+@container settings (max-width: 300px) {
+  .scan-grid {
+    display: flex;
+    flex-direction: column;
+  }
+}
+@container settings (max-width: 250px) {
+  .browser-controls .MuiButton-startIcon {
+    display: inline-flex;
+    margin: 0;
+  }
+  .browser-controls > .MuiButton-root {
+    min-width: 40px;
+    font-size: 0;
+  }
+  .theme-modes {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .theme-mode-name .MuiSvgIcon-root {
+    display: block;
+  }
+  .theme-modes .theme-option {
+    flex-direction: row;
+    gap: 10px;
+  }
+  .theme-preview {
+    width: 39%;
+  }
+  .theme-colors {
+    grid-template-columns: repeat(auto-fit, minmax(min(56px, 100%), 1fr));
+  }
+}
+@container application (max-height: 450px) {
+  .software-settings-dialog .dialog-heading.MuiDialogTitle-root,
+  .software-settings-dialog .MuiDialogActions-root {
+    padding: 4px 10px;
+  }
+  .software-settings-dialog .MuiDialogActions-root .MuiButton-root {
+    min-height: 32px;
+    padding: 4px 8px;
+  }
+}
+@media (forced-colors: active) {
+  .theme-option:has(input:checked),
+  .settings-field .MuiFilledInput-root {
+    border: 1px solid Highlight;
+  }
+}

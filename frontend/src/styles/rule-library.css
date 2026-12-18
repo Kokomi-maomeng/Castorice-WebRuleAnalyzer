@@ -178,8 +178,8 @@
   flex-shrink: 0;
 }
 
-.rule-reader > .numbered-editor {
-  animation: panel-enter var(--motion-quick) var(--motion-ease);
+.rule-reader[aria-busy="true"] {
+  cursor: progress;
 }
 
 .library-settings-panel {

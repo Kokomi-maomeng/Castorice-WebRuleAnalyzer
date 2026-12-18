@@ -13,6 +13,11 @@ func Validate(s model.Settings) error {
 	if err := ValidateTheme(s.Theme); err != nil {
 		return err
 	}
+	switch s.ThemeColor {
+	case "violet", "blue", "green", "rose", "amber", "teal", "cyan", "indigo", "coral", "slate":
+	default:
+		return &Error{"未知主题色彩"}
+	}
 	if s.LogLevel != "DEBUG" && s.LogLevel != "INFO" && s.LogLevel != "WARN" && s.LogLevel != "ERROR" {
 		return &Error{"未知日志级别"}
 	}

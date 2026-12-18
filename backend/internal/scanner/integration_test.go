@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -12,7 +13,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +24,8 @@ import (
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/testsite"
+	"github.com/chromedp/cdproto/cdp"
+	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
@@ -54,6 +59,42 @@ func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
 		return model.ScanTask{}
 	}
 	waitFor(func(task model.ScanTask) bool { return len(task.Pages) == 1 && task.Pages[0].Status == "visited" })
+	tab := fixtureTab(t, ctx, sessions, base+"/")
+	// Dispatch the real anchor action without relying on foreground window
+	// placement while other graphical browser checks run.
+	if err = chromedp.Run(tab, chromedp.Evaluate(`document.querySelector('a[href="/#/spa"]').click()`, nil)); err != nil {
+		t.Fatal(err)
+	}
+	spa := waitFor(func(task model.ScanTask) bool {
+		return strings.HasSuffix(task.CurrentPage, "#/spa") && task.PageTitle == "SPA fixture route" &&
+			len(task.Pages) == 2 && task.Pages[1].Status == "visited"
+	})
+	if !spa.Pages[1].FirstVisitRoute || spa.Pages[1].FirstVisitedAt.IsZero() {
+		t.Fatal("same-document first visit time missing")
+	}
+	// Visit the same two routes again before the third distinct page ends the scan.
+	if err = chromedp.Run(tab, chromedp.Evaluate(`history.pushState({}, "", "/"); history.pushState({}, "", "/#/spa"); history.replaceState({}, "", "/#/spa")`, nil)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(func(task model.ScanTask) bool {
+		return len(task.Pages) == 2 && task.Pages[0].Visits == 2 && task.Pages[1].Visits == 2
+	})
+	if err = chromedp.Run(tab, chromedp.Navigate(base+"/error-page")); err != nil && !strings.Contains(err.Error(), "context canceled") {
+		t.Log("browser may close at the page limit:", err)
+	}
+	finished := waitTask(t, m, task.ID)
+	if !finished.Pages[1].FirstVisitedAt.Equal(spa.Pages[1].FirstVisitedAt) {
+		t.Fatal("route revisit overwrote first visit")
+	}
+	if finished.EndReason != "page_limit" || finished.MainStatus != 503 || len(finished.Pages) != 3 ||
+		finished.Pages[0].Visits != 2 || finished.Pages[1].Visits != 2 || finished.Pages[2].Visits != 0 ||
+		finished.Pages[2].Status != "failed" || finished.Summary.FailedPages != 1 || finished.PageTitle == "SPA fixture route" {
+		t.Fatalf("incorrect interactive coverage: %+v", finished)
+	}
+}
+
+func fixtureTab(t *testing.T, ctx context.Context, sessions, address string) context.Context {
+	t.Helper()
 	files, err := filepath.Glob(filepath.Join(sessions, "scan-*", "DevToolsActivePort"))
 	if err != nil || len(files) != 1 {
 		t.Fatal("isolated profile is missing its DevTools port", err)
@@ -79,7 +120,7 @@ func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
 	}
 	var id target.ID
 	for _, tab := range tabs {
-		if tab.URL == base+"/" {
+		if tab.URL == address {
 			id = tab.ID
 			break
 		}
@@ -88,37 +129,201 @@ func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
 		t.Fatal("could not find the controlled fixture tab")
 	}
 	allocator, disconnect := chromedp.NewRemoteAllocator(ctx, devTools)
-	defer disconnect()
+	t.Cleanup(disconnect)
 	tab, detach := chromedp.NewContext(allocator, chromedp.WithTargetID(id))
-	defer detach()
-	// Dispatch the real anchor action without relying on foreground window
-	// placement while other graphical browser checks run.
-	if err = chromedp.Run(tab, chromedp.Evaluate(`document.querySelector('a[href="/#/spa"]').click()`, nil)); err != nil {
+	t.Cleanup(detach)
+
+	return tab
+}
+
+func checkFirstVisits(t *testing.T, pages []model.PageRecord, requests []model.NetworkRequest) {
+	t.Helper()
+	for _, p := range pages {
+		if p.Visits == 0 {
+			continue
+		}
+		if p.FirstVisitedAt.IsZero() {
+			t.Errorf("first visit time missing: %+v", p)
+			continue
+		}
+		if p.FirstVisitRoute {
+			continue
+		}
+		var start time.Time
+		for _, req := range requests {
+			if req.ResourceType == "Document" && security.RedactPageURL(req.URL) == p.URL && (start.IsZero() || req.Time.Before(start)) {
+				start = req.Time
+			}
+		}
+		if !start.Equal(p.FirstVisitedAt) {
+			t.Errorf("address=%s first=%s document=%s", p.URL, p.FirstVisitedAt, start)
+		}
+	}
+}
+
+func TestInteractiveNewTabsInBrowser(t *testing.T) {
+	if !browser.VisibleSupported() {
+		t.Skip("interactive scan requires a graphical session")
+	}
+	var hits atomic.Int32
+	m, base, sessions := fixtureWithSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		port := r.Host[strings.LastIndex(r.Host, ":"):]
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprintf(w, `<title>Start</title>
+ <a id="new" target="_blank" rel="noopener" href="http://assets.scan.test%s/first">First</a>
+ <button id="open" onclick="window.open('http://api.scan.test%s/second')">Second</button>`, port, port)
+		case "/first", "/second":
+			hits.Add(1)
+			fmt.Fprintf(w, `<title>%s</title><script>fetch('/early')</script><a id="next" href="/next">Next</a>`, r.URL.Path)
+		case "/next":
+			fmt.Fprint(w, "<title>Next page</title>")
+		case "/early":
+			fmt.Fprint(w, "ok")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	o := options()
+	o.Mode = "interactive"
+	o.MaxPages = 4
+	task, err := m.Start(ctx, base, o)
+	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(func(task model.ScanTask) bool {
-		return strings.HasSuffix(task.CurrentPage, "#/spa") && task.PageTitle == "SPA fixture route" &&
-			len(task.Pages) == 2 && task.Pages[1].Status == "visited"
-	})
-	// Visit the same two routes again before the third distinct page ends the scan.
-	if err = chromedp.Run(tab, chromedp.Evaluate(`history.pushState({}, "", "/"); history.pushState({}, "", "/#/spa"); history.replaceState({}, "", "/#/spa")`, nil)); err != nil {
+	defer m.Stop(task.ID)
+	wait := func(n, visits int) model.ScanTask {
+		t.Helper()
+		deadline := time.Now().Add(7 * time.Second)
+		for {
+			current, err := m.Task(task.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(current.Pages) == n && current.Pages[0].Visits == visits {
+				return current
+			}
+			if time.Now().After(deadline) || !current.Active() {
+				t.Fatalf("new documents served=%d, tracked pages=%d domains=%d visits=%+v status=%s", hits.Load(), len(current.Pages), current.DomainCount, current.Pages, current.Status)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	initial := wait(1, 1)
+	root := fixtureTab(t, ctx, sessions, base+"/")
+	if err = chromedp.Run(root, chromedp.Reload()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(func(task model.ScanTask) bool {
-		return len(task.Pages) == 2 && task.Pages[0].Visits == 2 && task.Pages[1].Visits == 2
-	})
-	if err = chromedp.Run(tab, chromedp.Navigate(base+"/error-page")); err != nil && !strings.Contains(err.Error(), "context canceled") {
-		t.Log("browser may close at the page limit:", err)
+	refreshed := wait(1, 2)
+	if !initial.Pages[0].FirstVisitedAt.Equal(refreshed.Pages[0].FirstVisitedAt) {
+		t.Fatal("refresh overwrote first visit")
 	}
-	finished := waitTask(t, m, task.ID)
-	if finished.EndReason != "page_limit" || finished.MainStatus != 503 || len(finished.Pages) != 3 ||
-		finished.Pages[0].Visits != 2 || finished.Pages[1].Visits != 2 || finished.Pages[2].Visits != 0 ||
-		finished.Pages[2].Status != "failed" || finished.Summary.FailedPages != 1 || finished.PageTitle == "SPA fixture route" {
-		t.Fatalf("incorrect interactive coverage: %+v", finished)
+	if err = chromedp.Run(root, chromedp.WaitVisible("#new", chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	click := func(selector string) chromedp.Action {
+		return chromedp.Evaluate(fmt.Sprintf("document.querySelector(%q).click()", selector), nil, func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithUserGesture(true) })
+	}
+	for i, selector := range []string{"#new", "#open"} {
+		if err = chromedp.Run(root, click(selector)); err != nil {
+			t.Fatal(err)
+		}
+		wait(i+2, 2)
+	}
+	current := wait(3, 2)
+	t.Logf("new documents served=%d, recorded pages=%d domains=%d, first tab visits=%d", hits.Load(), len(current.Pages), current.DomainCount, current.Pages[0].Visits)
+	if current.DomainCount != 3 || hits.Load() != 2 {
+		t.Fatalf("domains=%d served=%d", current.DomainCount, hits.Load())
+	}
+	c := chromedp.FromContext(root)
+	if err = target.CloseTarget(c.Target.TargetID).Do(cdp.WithExecutor(ctx, c.Browser)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	child := fixtureTab(t, ctx, sessions, strings.Replace(base, "scan.test", "api.scan.test", 1)+"/second")
+	if err = chromedp.Run(child, click("#next")); err != nil && !strings.Contains(err.Error(), "context canceled") {
+		t.Fatal(err)
+	}
+	done := waitTask(t, m, task.ID)
+	if done.EndReason != "page_limit" || done.Summary.VisitedPages != 4 || !strings.HasSuffix(done.CurrentPage, "/next") {
+		t.Fatalf("closing the original tab or shared limit failed: %+v", done)
+	}
+	requests, _, err := m.Requests(task.ID, storage.RequestFilter{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFirstVisits(t, done.Pages, requests)
+	for _, host := range []string{"assets.scan.test", "api.scan.test"} {
+		counts := map[string]int{}
+		for _, req := range requests {
+			if req.Hostname == host && req.StatusCode == 200 {
+				counts[req.ResourceType]++
+			}
+		}
+		if counts["Fetch"] != 1 || counts["Document"] < 1 {
+			t.Errorf("missing first document or immediate fetch on %s: %v", host, counts)
+		}
+	}
+	assertClean(t, sessions)
+}
+
+func TestInteractivePageLimitInBrowser(t *testing.T) {
+	if !browser.VisibleSupported() {
+		t.Skip("interactive scan requires a graphical session")
+	}
+	// Each link loads a new document in the same tab. Keep offering links
+	// beyond the configured limit to exercise navigation during shutdown.
+	for _, limit := range []int{1, 20, 200} {
+		t.Run(strconv.Itoa(limit), func(t *testing.T) {
+			m, base, sessions := fixtureWithSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/page/"))
+				if err != nil || n < 1 || n > limit+8 {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				fmt.Fprintf(w, `<title>Page %d</title><a href="/page/%d">Next</a><script>
+					if (%d < %d) window.onload = () => setTimeout(() => document.links[0].click(), 20);
+				</script>`, n, n+1, n, limit+8)
+			}))
+			o := model.DefaultOptions()
+			o.Mode, o.MaxPages = "interactive", limit
+			task, err := m.Start(t.Context(), base+"/page/1", o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Stop(task.ID)
+			done := waitTask(t, m, task.ID)
+			t.Logf("limit=%d recorded=%d visited=%d current=%s reason=%s requests=%d", limit, len(done.Pages), done.Summary.VisitedPages, done.CurrentPage, done.EndReason, done.RequestCount)
+			if done.EndReason != "page_limit" || done.Status != "completed" || len(done.Pages) != limit || done.Summary.VisitedPages != limit {
+				t.Fatalf("unexpected coverage: status=%s reason=%s pages=%d", done.Status, done.EndReason, len(done.Pages))
+			}
+			for i, p := range done.Pages {
+				if p.URL != fmt.Sprintf("%s/page/%d", base, i+1) || p.Visits != 1 || p.Status != "visited" {
+					t.Fatalf("page %d: %+v", i+1, p)
+				}
+			}
+			if done.CurrentPage != done.Pages[limit-1].URL {
+				t.Errorf("current page advanced past the limit: %s", done.CurrentPage)
+			}
+			saved, err := m.store.Task(task.ID)
+			if err != nil || len(saved.Pages) != limit {
+				t.Fatal("page ledger was not persisted", err)
+			}
+			assertClean(t, sessions)
+		})
 	}
 }
 
 func fixtureManager(t *testing.T) (*Manager, string, string) {
+	t.Helper()
+	return fixtureWithSite(t, testsite.Handler(true))
+}
+
+func fixtureWithSite(t *testing.T, handler http.Handler) (*Manager, string, string) {
 	t.Helper()
 	if os.Getenv("CASTORICE_BROWSER_TEST") != "1" {
 		t.Skip("设置 CASTORICE_BROWSER_TEST=1 执行真实浏览器集成测试")
@@ -126,7 +331,7 @@ func fixtureManager(t *testing.T) (*Manager, string, string) {
 	if _, err := browser.Find(""); err != nil {
 		t.Fatal(err)
 	}
-	site := httptest.NewServer(testsite.Handler(true))
+	site := httptest.NewServer(handler)
 	t.Cleanup(site.Close)
 	u, _ := url.Parse(site.URL)
 	root := t.TempDir()
@@ -209,6 +414,7 @@ func TestBrowserCaptureExploreAndHistory(t *testing.T) {
 	if err != nil || total < 15 {
 		t.Fatalf("requests=%d err=%v", total, err)
 	}
+	checkFirstVisits(t, finished.Pages, requests)
 	types := map[string]bool{}
 	hasFullURL := false
 	hasRedirect, hasFail, hasLate, hasWS, hasStatus := false, false, false, false, false
@@ -433,7 +639,7 @@ func TestBrowserHTTPDiagnosticsAndLoadedDocumentTimeout(t *testing.T) {
 		path   string
 		status int
 		code   string
-	}{{"/bad", 503, "http_503"}, {"/missing", 404, "http_404"}, {"/resource-hang", 200, "navigation_timeout"}} {
+	}{{"/bad", 503, "http_503"}, {"/missing", 404, "http_404"}, {"/hang", 0, "navigation_timeout"}} {
 		t.Run(tc.code, func(t *testing.T) {
 			o := options()
 			o.NavigationSeconds = 1
@@ -445,8 +651,103 @@ func TestBrowserHTTPDiagnosticsAndLoadedDocumentTimeout(t *testing.T) {
 			if done.Status != "failed" || done.MainStatus != tc.status || done.Diagnostic == nil || done.Diagnostic.Code != tc.code {
 				t.Fatalf("incorrect page evidence: %+v", done)
 			}
-			if tc.status == 200 && done.PageTitle != "Main document loaded" {
-				t.Fatalf("title from loaded document was lost: %+v", done)
+			if tc.status == 0 {
+				timeout, n, err := m.Requests(task.ID, storage.RequestFilter{Status: "timed_out"})
+				if err != nil || n != 1 || timeout[0].ResourceType != "Document" || done.Summary.VisitedPages != 0 || done.Summary.FailedPages != 1 {
+					t.Fatalf("wrong timeout: %+v %+v %v", done.Summary, timeout, err)
+				}
+			}
+		})
+	}
+}
+
+func TestBrowserResourceTimeoutKeepsDocument(t *testing.T) {
+	m, base, _ := fixtureManager(t)
+	o := options()
+	o.NavigationSeconds, o.ObserveSeconds = 1, 1
+	task, err := m.Start(t.Context(), base+"/resource-hang", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitTask(t, m, task.ID)
+	if done.Status != "completed" || done.Diagnostic != nil || done.MainStatus != 200 || done.PageTitle != "Main document loaded" ||
+		done.Summary.VisitedPages != 1 || done.Summary.FailedPages != 0 || done.Summary.ConnectionFailed != 1 || done.Summary.TimedOut != 1 ||
+		len(done.Pages) != 1 || done.Pages[0].Visits != 1 || done.Pages[0].ObservationEnd == "" || !strings.Contains(done.Pages[0].Reason, "1 个资源超时") {
+		t.Fatalf("page result: %+v summary: %+v", done, done.Summary)
+	}
+	for _, filter := range []string{"failed", "timed_out"} {
+		items, n, err := m.store.Requests(task.ID, storage.RequestFilter{Status: filter})
+		if err != nil || n != 1 || items[0].State != "timed_out" || items[0].ResourceType != "Image" || items[0].StatusCode != 0 || items[0].DurationMS == nil || !strings.Contains(items[0].Failure, "时限") {
+			t.Fatalf("saved %s: %+v %v", filter, items, err)
+		}
+	}
+	doc, n, err := m.store.Requests(task.ID, storage.RequestFilter{Type: "Document"})
+	if err != nil || n != 1 || doc[0].State != "finished" || !doc[0].Time.Equal(done.Pages[0].FirstVisitedAt) {
+		t.Fatal("document timestamp lost", doc, err)
+	}
+}
+
+func TestBrowserIncompleteDocumentAfterHeaders(t *testing.T) {
+	m, base, _ := fixtureWithSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<title>Partial</title>"+strings.Repeat(" ", 8192))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	o := options()
+	o.NavigationSeconds = 1
+	task, err := m.Start(t.Context(), base, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitTask(t, m, task.ID)
+	rows, n, err := m.Requests(task.ID, storage.RequestFilter{Status: "timed_out"})
+	if err != nil || done.Status != "failed" || done.MainStatus != 200 || done.Summary.VisitedPages != 0 || done.Summary.FailedPages != 1 ||
+		n != 1 || rows[0].StatusCode != 200 || rows[0].ResourceType != "Document" || done.Diagnostic == nil || done.Diagnostic.Code != "navigation_timeout" {
+		t.Fatalf("headers alone counted as visit: %+v rows=%+v %v", done, rows, err)
+	}
+}
+
+func TestBrowserExploreIntervalOnlyBetweenPages(t *testing.T) {
+	m, base, _ := fixtureWithSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/two":
+			fmt.Fprint(w, `<a href="/last">Next</a><img src="/slow"><script>fetch('/stream')</script>`)
+		case "/slow", "/stream":
+			<-r.Context().Done()
+		default:
+			fmt.Fprint(w, "<title>Last</title>No links")
+		}
+	}))
+	for _, tc := range []struct {
+		name, path, reason       string
+		limit, interval, visited int
+	}{
+		{"no-links", "/last", "completed", 2, 12000, 1},
+		{"limit", "/two", "page_limit", 1, 12000, 1},
+		{"two-pages", "/two", "completed", 2, 400, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := options()
+			o.Mode = "explore"
+			o.MaxPages, o.IntervalMillis = tc.limit, tc.interval
+			o.MaxSeconds, o.ObserveSeconds, o.NavigationSeconds = 10, 1, 1
+			task, err := m.Start(t.Context(), base+tc.path, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := waitTask(t, m, task.ID)
+			if done.Status != "completed" || done.EndReason != tc.reason || done.Summary.VisitedPages != tc.visited {
+				t.Fatalf("%+v", done)
+			}
+			if tc.path == "/two" {
+				rows, n, err := m.Requests(task.ID, storage.RequestFilter{Status: "timed_out"})
+				if err != nil || n != 1 || rows[0].ResourceType != "Image" {
+					t.Fatal("fetch or other request counted as page resource", rows, err)
+				}
+			}
+			if tc.visited == 2 && done.Pages[1].FirstVisitedAt.Sub(done.Pages[0].FirstVisitedAt) < 2300*time.Millisecond {
+				t.Fatal("the interval between actual navigations was skipped")
 			}
 		})
 	}

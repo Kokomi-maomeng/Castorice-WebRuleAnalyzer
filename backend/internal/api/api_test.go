@@ -56,6 +56,45 @@ func request(t *testing.T, s *Server, method, path, body string, token bool) *ht
 	}
 	return resp
 }
+func TestSettingsThemeColor(t *testing.T) {
+	s, _ := testAPI(t)
+	// A database and a client from before theme_color must both keep working.
+	if _, err := s.Store.DB.Exec(`INSERT INTO kv VALUES('settings', '{"theme":"dark","policy":"OLD"}')`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(mode, color string) {
+		t.Helper()
+		stored, err := s.Store.Settings()
+		if err != nil || stored.Theme != mode || stored.ThemeColor != color || stored.Policy != "OLD" {
+			t.Fatal(stored, err)
+		}
+	}
+	put := func(path, body string, status int) {
+		t.Helper()
+		resp := request(t, s, "PUT", path, body, true)
+		defer resp.Body.Close()
+		if resp.StatusCode != status {
+			t.Fatalf("%s: got %d, want %d", path, resp.StatusCode, status)
+		}
+	}
+	check("dark", "violet")
+	settings := model.DefaultSettings()
+	settings.Policy = "OLD"
+	settings.ThemeColor = "teal"
+	b, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(b)
+	put("/api/settings", body, 200)
+	check("light", "teal")
+	put("/api/settings", strings.Replace(body, `"theme_color":"teal",`, "", 1), 200)
+	check("light", "teal")
+	put("/api/settings/theme", `{"theme":"system"}`, 200)
+	put("/api/settings", strings.Replace(body, "teal", "unknown", 1), 400)
+	check("system", "teal")
+}
+
 func TestLocalAPISecurityAndValidation(t *testing.T) {
 	s, _ := testAPI(t)
 	resp := request(t, s, "GET", "/api/health", "", false)

@@ -79,7 +79,7 @@ export default function SegmentedControl<T extends string>({
         bgcolor: "action.hover",
         "--segment-active": alpha(
           theme.palette.primary.main,
-          theme.palette.mode === "dark" ? 0.23 : 0.15,
+          theme.palette.mode === "dark" ? 0.18 : 0.1,
         ),
         "--segment-color": theme.palette.primary.main,
         "--segment-hover": theme.palette.action.hover,

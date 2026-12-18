@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Alert,
   Box,
@@ -25,6 +33,7 @@ import type {
   Settings,
 } from "../types";
 import { makeTheme } from "../theme";
+import { initialAppearance } from "../theme/colors";
 import { useScan } from "../hooks/useScan";
 import { useActiveScan } from "../hooks/useActiveScan";
 import { useScanAddress } from "../hooks/useScanAddress";
@@ -60,7 +69,10 @@ const emptyFilter: RequestFilter = {
 };
 
 export default function App() {
+  const [startupAppearance] = useState(initialAppearance);
   const [settings, setSettings] = useState<Settings>();
+  const [themePreview, setThemePreview] =
+    useState<Pick<Settings, "theme" | "theme_color">>();
   const [modeOverride, setScanMode] = useState<ScanOptions["mode"]>();
   const [networkOverride, setScanNetwork] =
     useState<
@@ -88,6 +100,7 @@ export default function App() {
     setDialogOpen(true);
   }
   function closeDialog() {
+    setThemePreview(undefined);
     setDialogOpen(false);
   }
   function dialogExited() {
@@ -138,13 +151,20 @@ export default function App() {
       ? backgroundTask
       : undefined;
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const appearance = themePreview ?? settings ?? startupAppearance;
   const dark =
-    settings?.theme === "dark" ||
-    ((settings?.theme ?? "system") === "system" && (nativeDark ?? systemDark));
+    appearance.theme === "dark" ||
+    (appearance.theme === "system" && (nativeDark ?? systemDark));
   const theme = useMemo(
-    () => makeTheme(dark, reducedMotion),
-    [dark, reducedMotion],
+    () => makeTheme(dark, reducedMotion, appearance.theme_color),
+    [dark, reducedMotion, appearance.theme_color],
   );
+  useLayoutEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    if (meta) meta.content = theme.palette.primary.main;
+  }, [theme.palette.primary.main]);
   const chosenDomains = useMemo(
     () => domains.filter((d) => isExportable(d) && !excluded.has(d.hostname)),
     [domains, excluded],
@@ -202,6 +222,7 @@ export default function App() {
     const saved = redacted ? undefined : savedScanTarget(t);
     resetView();
     setMobilePanel("domains");
+    setTask((current) => (current?.id === t.id ? current : t));
     setID(t.id);
     address.edit(redacted ? "" : scanTargetLabel(t.target_url), saved);
     setHistoryTarget(redacted ? scanTargetLabel(t.target_url) : "");
@@ -451,6 +472,7 @@ export default function App() {
                 browserManaged={browserManaged}
                 settings={settings}
                 selectedMode={options?.mode ?? settings.scan.mode}
+                onPreview={setThemePreview}
                 onSave={(value) => {
                   setSettings(value);
                   setScanMode(undefined);

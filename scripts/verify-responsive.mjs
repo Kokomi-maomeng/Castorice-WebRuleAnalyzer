@@ -83,6 +83,99 @@ export async function verifyModes(page) {
   await address.click();
 }
 
+export async function verifySettings(page) {
+  const settings = dialog(page, '软件设置');
+  const section = name => close(settings, name);
+  const radio = name => settings.getByRole('radio', { name, exact: true });
+  const cards = settings.locator('.scan-grid .settings-field');
+  const accent = () => page.locator('.titlebar-brand svg').evaluate(node => getComputedStyle(node).color);
+  const original = await accent();
+  await close(page, '软件设置').click();
+  await settings.waitFor();
+  assert.equal(await section('扫描配置').getAttribute('aria-expanded'), 'false');
+  assert.equal(await settings.getByRole('tablist').count(), 0);
+  await section('扫描配置').click();
+  const quick = settings.getByRole('tab', { name: '快速', exact: true });
+  const deep = settings.getByRole('tab', { name: '深度', exact: true });
+  await quick.click();
+  const duration = settings.getByRole('textbox', { name: '总时长 / 秒' });
+  const input = await duration.elementHandle();
+  const initial = await duration.inputValue();
+  assert.equal(await settings.getByRole('spinbutton').count(), 0);
+  assert.equal(await duration.getAttribute('inputmode'), 'numeric');
+  for (const key of ['ArrowUp', 'ArrowDown']) {
+    await duration.press(key);
+    assert.equal(await duration.inputValue(), initial);
+  }
+  await quick.press('ArrowRight');
+  assert.equal(await deep.getAttribute('aria-selected'), 'true');
+  await deep.press('ArrowLeft');
+  assert.equal(await quick.getAttribute('aria-selected'), 'true');
+  const pane = settings.locator('.settings-content');
+  const scrollTop = () => pane.evaluate(node => node.scrollTop);
+  const top = await scrollTop();
+  await section('主题风格').click();
+  await page.waitForTimeout(350);
+  assert.equal(await scrollTop(), top, 'Expanding a visible section leaves the viewport in place');
+  const [parent, child] = await Promise.all([section('主题风格').boundingBox(), section('显示模式').boundingBox()]);
+  assert(child.x > parent.x && child.width < parent.width, 'Theme subsections are indented');
+  await section('主题风格').click();
+  for (const [name, numbers] of [['快速', 4], ['深度', 7], ['自行交互', 3]]) {
+    const tab = settings.getByRole('tab', { name, exact: true });
+    if (!await tab.isEnabled()) continue;
+    await tab.click();
+    assert(await input.evaluate(node => node.isConnected), name + ' retains common fields');
+    const boxes = await cards.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+    assert.equal(boxes.length, numbers + 3);
+    const [dns, provider, proxy, first, second, third] = boxes;
+    const near = (a, b) => Math.abs(a - b) < 1;
+    assert(boxes.slice(3, 3 + Math.min(4, numbers)).every(b => near(b.y, first.y)), name + ' first row');
+    assert(dns.bottom < first.y && near(dns.y, proxy.y) && near(dns.y, provider.y));
+    assert(near(dns.x, first.x) && near(provider.x, second.x) && near(proxy.x, third.x));
+    assert(near(dns.width, first.width) && near(provider.width, first.width) && near(dns.height, first.height));
+    assert(near(proxy.width, second.right - first.left), name + ' double-width proxy');
+  }
+  await section('扫描配置').click();
+  await section('浏览器与会话').click();
+  const picker = settings.getByRole('combobox', {name: '采集浏览器'});
+  const [select, clear] = await Promise.all([picker.boundingBox(), section('清理残留会话').boundingBox()]);
+  assert(clear.x > select.x + select.width && Math.abs(clear.y - select.y) < 5, 'Session cleanup next to browser picker');
+  await section('主题风格').click();
+  assert.equal(await settings.getByRole('radiogroup', {name: '主题色彩'}).getByRole('radio').count(), 10);
+  await radio('深色').check();
+  await radio('深海青').check();
+  assert.equal(await accent(), 'rgb(77, 218, 217)');
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#4ddad9');
+  await radio('浅色').check();
+  assert.equal(await accent(), 'rgb(0, 106, 106)');
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#006a6a');
+  await section('数据与日志').click();
+  const groups = settings.locator('.defaults-group');
+  assert.deepEqual(await groups.evaluateAll(nodes => nodes.map(n =>
+    [n.getAttribute('aria-label'), n.querySelectorAll('.settings-field').length]
+  )), [['导出', 2], ['日志', 2]]);
+  for (const group of await groups.all()) {
+    const [heading, hint] = await Promise.all([group.locator('h3').boundingBox(), group.locator('header .MuiTypography-caption').boundingBox()]);
+    assert(hint.x > heading.x + heading.width && Math.abs(hint.y + hint.height / 2 - heading.y - heading.height / 2) < 2);
+    assert(!/[。.]$/.test(await group.locator('header').innerText()));
+  }
+  const [left, right] = await Promise.all([groups.first().boundingBox(), groups.last().boundingBox()]);
+  assert(left.x < right.x && Math.abs(left.y - right.y) < 1, 'Export and logs sit side by side');
+  for (const name of ['默认显示日志级别', '默认导出格式', '默认策略组']) {
+    await settings.getByLabel(name, {exact:true}).first().waitFor();
+  }
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 650 });
+    await reachable(radio('岩灰蓝'));
+    await reachable(settings.getByRole('link', {name: 'GitHub 项目'}));
+    assert(await settings.locator('.settings-content').evaluate(n => n.scrollWidth <= n.clientWidth + 1));
+  }
+  await section('取消').click();
+  await settings.waitFor({state:'hidden'});
+  assert.equal(await accent(), original, 'Cancel restores the workspace palette');
+  await page.setViewportSize({width: 1220, height: 800});
+}
+
 export async function verifyRuleLibrary(page, output) {
   const source = {
     id: 'v2fly', name: 'v2fly', status: 'ready', loaded_count: 1, category_count: 1,
@@ -247,7 +340,7 @@ export async function verifyResponsive(page, output) {
     const compact = width / Number(state.zoom) <= 850;
     assert(state.scroll <= state.wide + 2, 'Workspace does not scroll horizontally: ' + JSON.stringify({ width, height, state }));
     if (compact) await close(page, '实时分析').click();
-    for (const label of [/网络请求/, /已访问页面/, /运行日志/, /抓取流程/]) {
+    for (const label of [/网络请求/, /已访问页面/, /运行日志/, /^帮助$/, /抓取流程/]) {
       const tab = page.getByRole('tab', { name: label });
       await tab.click();
       await page.getByRole('tabpanel', { name: label }).waitFor();
@@ -259,6 +352,14 @@ export async function verifyResponsive(page, output) {
         }
       }
       if (label.source === '运行日志') await reachable(close(page, '复制日志'));
+      if (label.test('帮助')) {
+        const help = page.getByRole('tabpanel', {name: '帮助'});
+        await help.getByRole('radio', {name:'主文档超时'}).check();
+        await help.getByText('已访问 0 页', {exact:true}).waitFor();
+        await help.getByRole('radio', {name:'正常加载'}).check();
+        await help.getByText('已访问 1 页', {exact:true}).waitFor();
+        assert(await help.evaluate(n=>n.scrollWidth<=n.clientWidth+2), 'Help should fit inside the analysis pane');
+      }
     }
     if (compact) await close(page, '域名').click();
     await reachable(close(page, '预览与导出规则'));

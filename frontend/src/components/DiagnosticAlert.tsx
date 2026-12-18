@@ -13,7 +13,7 @@ export default function DiagnosticAlert({
   const [details, setDetails] = useState(false);
   const technical = diagnosticDetails(diagnostic);
   return (
-    <Alert severity={severity} className="motion-panel" sx={{ mb: 1 }}>
+    <Alert severity={severity} sx={{ mb: 1 }}>
       <Typography variant="body2">{tipText(diagnostic.message)}</Typography>
       {diagnostic.hint && (
         <Typography variant="body2" sx={{ mt: 0.5 }}>
@@ -33,7 +33,12 @@ export default function DiagnosticAlert({
           <Collapse in={details}>
             <Box
               component="pre"
-              sx={{ fontSize: 12, mt: 0.5, overflowWrap: "anywhere" }}
+              sx={{
+                fontFamily: "var(--font-ui)",
+                fontSize: "0.8125rem",
+                mt: 0.5,
+                overflowWrap: "anywhere",
+              }}
             >
               {technical}
             </Box>

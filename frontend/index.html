@@ -1,2 +1,29 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#6952a3"/><title>Castorice-WebRuleAnalyzer · Web分流规则分析器</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"/></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" />
+    <title>Castorice-WebRuleAnalyzer · Web分流规则分析器</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root:has(#root:empty) {
+        background: #f8f8fb;
+      }
+      :root:has(meta[name="color-scheme"][content="dark"]):has(#root:empty) {
+        background: #121114;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not(:has(meta[name="color-scheme"][content="light"])):has(
+            #root:empty
+          ) {
+          background: #121114;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

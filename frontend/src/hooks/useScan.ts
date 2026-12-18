@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, APIError } from "../services/api";
 import type {
   DomainRecord,
@@ -30,12 +30,12 @@ export function useScan(id: string, filter: RequestFilter) {
   latestQuery.current = query;
   const filterChanged = useRef<() => void>(undefined);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setLogs([]);
     setDomains([]);
     setRequests([]);
     setTotal(0);
-    setTask(undefined);
+    setTask((current) => (current?.id === id ? current : undefined));
     setConnection("");
     setSyncingResults(false);
     if (!id) return;

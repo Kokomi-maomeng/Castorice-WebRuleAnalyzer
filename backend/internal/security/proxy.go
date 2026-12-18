@@ -3,13 +3,22 @@ package security
 import (
 	"context"
 	"errors"
-	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"io"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
+)
+
+// A browser keeps HTTPS tunnels open for reuse well after a page loads.
+// Idle tunnels must not consume the budget for establishing new connections.
+const (
+	maxProxyConnections = 256
+	maxProxyDials       = 64
+	proxyQueueWait      = 5 * time.Second
 )
 
 // GuardProxy tunnels TLS without decrypting it. The actual TCP destination is
@@ -24,6 +33,8 @@ type GuardProxy struct {
 	mu        sync.Mutex
 	conns     map[net.Conn]bool
 	slots     chan struct{}
+	dials     chan struct{}
+	waiting   chan struct{}
 	onBlock   func(string)
 	failures  map[string]*model.Diagnostic
 }
@@ -34,8 +45,13 @@ func StartProxy(parent context.Context, p Policy, onBlock func(string)) (*GuardP
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	proxy := &GuardProxy{Address: listener.Addr().String(), policy: p, ctx: ctx, cancel: cancel, conns: map[net.Conn]bool{}, slots: make(chan struct{}, 64), onBlock: onBlock, failures: map[string]*model.Diagnostic{}}
-	proxy.transport = &http.Transport{DialContext: p.DialContext, Proxy: nil, MaxIdleConns: 64, MaxConnsPerHost: 16, IdleConnTimeout: 20 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ForceAttemptHTTP2: false}
+	proxy := &GuardProxy{
+		Address: listener.Addr().String(), policy: p, ctx: ctx, cancel: cancel,
+		conns: map[net.Conn]bool{}, failures: map[string]*model.Diagnostic{}, onBlock: onBlock,
+		slots: make(chan struct{}, maxProxyConnections), dials: make(chan struct{}, maxProxyDials),
+		waiting: make(chan struct{}, maxProxyDials),
+	}
+	proxy.transport = &http.Transport{DialContext: proxy.dial, Proxy: nil, MaxIdleConns: 64, MaxConnsPerHost: 16, IdleConnTimeout: 20 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ForceAttemptHTTP2: false}
 	proxy.server = &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() { _ = proxy.server.Serve(listener) }()
 	return proxy, nil
@@ -56,6 +72,10 @@ func (p *GuardProxy) track(c net.Conn, add bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if add {
+		if p.ctx.Err() != nil {
+			_ = c.Close()
+			return
+		}
 		p.conns[c] = true
 	} else {
 		delete(p.conns, c)
@@ -96,26 +116,66 @@ func (p *GuardProxy) connected(address string) {
 	p.mu.Unlock()
 }
 
-func (p *GuardProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (p *GuardProxy) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	select {
+	case p.dials <- struct{}{}:
+		defer func() { <-p.dials }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-p.ctx.Done():
+		return nil, p.ctx.Err()
+	}
+	// Transport can detach its dial from a request's cancellation.
+	dialCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(p.ctx, cancel)
+	defer stop()
+	return p.policy.DialContext(dialCtx, network, address)
+}
+
+func (p *GuardProxy) acquire(ctx context.Context) bool {
 	select {
 	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
-	case <-p.ctx.Done():
-		http.Error(w, "任务已停止", 503)
-		return
+		return true
 	default:
-		http.Error(w, "连接数量已达上限", 429)
+	}
+	select {
+	case p.waiting <- struct{}{}:
+		defer func() { <-p.waiting }()
+	default:
+		return false
+	}
+	timer := time.NewTimer(proxyQueueWait)
+	defer timer.Stop()
+	select {
+	case p.slots <- struct{}{}:
+		return true
+	case <-p.ctx.Done():
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+	return false
+}
+
+func (p *GuardProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !p.acquire(r.Context()) {
+		if p.ctx.Err() == nil && r.Context().Err() == nil {
+			p.block(w, Fail("proxy_capacity", "proxy", "受控浏览器连接繁忙，部分资源未能加载", "请关闭暂时不用的受控标签页后重试。", r.URL.Hostname(), nil))
+		}
 		return
 	}
+	defer func() { <-p.slots }()
 	if r.Method == http.MethodConnect {
 		destination := r.Host
 		if _, _, err := net.SplitHostPort(destination); err != nil {
 			p.block(w, errors.New("CONNECT 地址无效"))
 			return
 		}
-		upstream, err := p.policy.DialContext(p.ctx, "tcp", destination)
+		upstream, err := p.dial(r.Context(), "tcp", destination)
 		if err != nil {
-			p.block(w, err)
+			if r.Context().Err() == nil {
+				p.block(w, err)
+			}
 			return
 		}
 		defer upstream.Close()
@@ -154,7 +214,9 @@ func (p *GuardProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del("Proxy-Authorization")
 	response, err := p.transport.RoundTrip(r)
 	if err != nil {
-		p.block(w, err)
+		if r.Context().Err() == nil {
+			p.block(w, err)
+		}
 		return
 	}
 	defer response.Body.Close()

@@ -26,24 +26,27 @@ type Settings struct {
 	TaskEventLimit int         `json:"task_event_limit"`
 	Scan           ScanOptions `json:"scan"`
 	Theme          string      `json:"theme"`
+	ThemeColor     string      `json:"theme_color"`
 	LogLevel       string      `json:"log_level"`
 	ExportFormat   string      `json:"export_format"`
 	Policy         string      `json:"policy"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{Scan: DefaultOptions(), Theme: "light", LogLevel: "INFO", ExportFormat: "clash", Policy: "PROXY", TaskEventLimit: 2000}
+	return Settings{Scan: DefaultOptions(), Theme: "light", ThemeColor: "violet", LogLevel: "INFO", ExportFormat: "clash", Policy: "PROXY", TaskEventLimit: 2000}
 }
 
 type PageRecord struct {
-	ObservationEnd string      `json:"observation_end,omitempty"`
-	ObservationMS  int64       `json:"observation_ms,omitempty"`
-	URL            string      `json:"url"`
-	Visits         int         `json:"visits"`
-	Depth          int         `json:"depth"`
-	Status         string      `json:"status"`
-	Reason         string      `json:"reason,omitempty"`
-	Diagnostic     *Diagnostic `json:"diagnostic,omitempty"`
+	FirstVisitedAt  time.Time   `json:"first_visited_at,omitzero"`
+	FirstVisitRoute bool        `json:"first_visit_route,omitempty"`
+	ObservationEnd  string      `json:"observation_end,omitempty"`
+	ObservationMS   int64       `json:"observation_ms,omitempty"`
+	URL             string      `json:"url"`
+	Visits          int         `json:"visits"`
+	Depth           int         `json:"depth"`
+	Status          string      `json:"status"`
+	Reason          string      `json:"reason,omitempty"`
+	Diagnostic      *Diagnostic `json:"diagnostic,omitempty"`
 }
 
 type ScanTask struct {

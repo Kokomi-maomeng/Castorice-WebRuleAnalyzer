@@ -243,7 +243,7 @@ func (m *Manager) execute(ctx context.Context, r *runtimeTask, target, host, bro
 		reason = "database_error"
 		err = fmt.Errorf("结果写入数据库失败: %w", r.flushError)
 	}
-	r.finishInteractiveDocument(nil, true)
+	r.finishInteractiveDocument(&r.rootTab, nil, true)
 	r.statusUntilSaved = r.task.Status
 	r.task.Status = status
 	r.task.RecordingPaused = false

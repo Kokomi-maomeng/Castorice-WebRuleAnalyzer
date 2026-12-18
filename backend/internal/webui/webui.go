@@ -2,25 +2,38 @@ package webui
 
 import (
 	"embed"
+	"html"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed all:dist
 var assets embed.FS
 
-func Handler() http.Handler {
+// Send only the saved appearance with the uncached entry document. The browser
+// can paint the correct scheme before scripts and the settings API are ready.
+func withAppearance(index, mode, accent string) string {
+	if mode != "light" && mode != "dark" {
+		mode = "light dark"
+	}
+	meta := `<meta name="color-scheme" content="` + mode + `" data-accent="` + html.EscapeString(accent) + `">`
+	return strings.Replace(index, "<head>", "<head>"+meta, 1)
+}
+
+func Handler(appearance func() (string, string)) http.Handler {
 	root, _ := fs.Sub(assets, "dist")
+	entry, entryErr := fs.ReadFile(root, "index.html")
 	files := http.FileServer(http.FS(root))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-		if _, err := fs.Stat(root, "index.html"); err != nil {
+		if entryErr != nil {
 			http.Error(w, "前端尚未构建。请执行 scripts/build.ps1 或 npm run build。", 503)
 			return
 		}
@@ -44,6 +57,12 @@ func Handler() http.Handler {
 			}
 		} else {
 			w.Header().Set("Cache-Control", "no-store")
+			if r.URL.Path == "/" {
+				mode, accent := appearance()
+				index := withAppearance(string(entry), mode, accent)
+				http.ServeContent(w, r, "index.html", time.Time{}, strings.NewReader(index))
+				return
+			}
 		}
 		files.ServeHTTP(w, r)
 	})

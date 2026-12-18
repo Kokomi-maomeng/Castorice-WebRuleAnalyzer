@@ -1,3 +1,5 @@
+import type { ThemeColor } from "../theme/colors";
+
 export interface ScanOptions {
   dns_mode?: "auto" | "system" | "secure";
   dns_provider?: "cloudflare" | "google";
@@ -16,6 +18,7 @@ export interface ScanOptions {
 export interface Settings {
   scan: ScanOptions;
   theme: "light" | "dark" | "system";
+  theme_color?: ThemeColor;
   log_level: string;
   export_format: ExportFormat;
   policy: string;
@@ -26,6 +29,8 @@ export interface StorageUsage {
   reclaimable_bytes: number;
 }
 export interface PageRecord {
+  first_visited_at?: string;
+  first_visit_route?: boolean;
   url: string;
   visits?: number;
   status: string;
@@ -199,6 +204,7 @@ export interface Diagnostic {
 export interface RequestSummary {
   responded: number;
   connection_failed: number;
+  timed_out?: number;
   http_error: number;
   unfinished: number;
   visited_pages: number;

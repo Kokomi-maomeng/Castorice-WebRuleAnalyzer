@@ -56,7 +56,6 @@ export default function NetworkDialog(p: {
     request.current = controller;
     setBusy(true);
     setError("");
-    setResult(undefined);
     try {
       const data = await api<NetworkDiagnosis>(
         "/network/diagnose",
@@ -72,7 +71,10 @@ export default function NetworkDialog(p: {
       );
       if (g === generation.current) setResult(data);
     } catch (e) {
-      if (g === generation.current) setError(scanAddressIssue(e));
+      if (g === generation.current) {
+        setResult(undefined);
+        setError(scanAddressIssue(e));
+      }
     } finally {
       if (g === generation.current) setBusy(false);
     }
@@ -82,6 +84,7 @@ export default function NetworkDialog(p: {
     request.current?.abort();
     setBusy(false);
     setResult(undefined);
+    setError("");
     if (http3Mode === "direct" && draft.upstream_proxy !== o.upstream_proxy) {
       setHTTP3Mode("selected");
     }
@@ -96,7 +99,10 @@ export default function NetworkDialog(p: {
       open={p.open}
       aria-labelledby="network-diagnostic-title"
       onClose={p.onClose}
-      slotProps={{ transition: { onExited: p.onExited } }}
+      slotProps={{
+        transition: { onExited: p.onExited },
+        paper: { sx: { height: 640 } },
+      }}
       fullWidth
       maxWidth="sm"
     >
@@ -187,7 +193,7 @@ export default function NetworkDialog(p: {
         </Button>
         {error && <Alert severity="error">{tipText(error)}</Alert>}
         {result && (
-          <Stack className="motion-panel" sx={{ gap: 1 }}>
+          <Stack sx={{ gap: 1 }} aria-busy={busy} inert={busy}>
             {result.http3 && <HTTP3Result result={result.http3} />}
             <Typography variant="body2">
               扫描有效路径 · {result.route}
@@ -239,7 +245,9 @@ export default function NetworkDialog(p: {
                       系统基线 TCP ·{" "}
                       {result.system_tcp.connected
                         ? "已连接"
-                        : result.system_tcp.diagnostic?.message || "未连接"}
+                        : tipText(
+                            result.system_tcp.diagnostic?.message || "未连接",
+                          )}
                     </Typography>
                   )}
                 </Box>

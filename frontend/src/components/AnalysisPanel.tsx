@@ -1,4 +1,6 @@
+import { moveListFocus } from "../utils/selection";
 import ContextHelp from "./ContextHelp";
+import AnalysisHelp from "./AnalysisHelp";
 import { scanTargetLabel } from "../utils/scanAddress";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -35,6 +37,7 @@ import {
   DataObjectRounded,
   DeleteOutlineRounded,
   HubRounded,
+  HelpOutlineRounded,
   PauseRounded,
   RadioButtonCheckedRounded,
   RouteRounded,
@@ -54,6 +57,7 @@ import type {
 import {
   active,
   diagnosticDetails,
+  date,
   modeNames,
   pageNames,
   reasonNames,
@@ -83,6 +87,7 @@ type ScanNotice = {
   message: string;
   details: string;
   tone: "info" | "warning" | "error";
+  showTimeouts?: boolean;
 };
 
 function scanNotices(t?: ScanTask): ScanNotice[] {
@@ -90,9 +95,15 @@ function scanNotices(t?: ScanTask): ScanNotice[] {
   const notices: ScanNotice[] = [];
   const reason = t.end_reason ? reasonNames[t.end_reason] || t.end_reason : "";
   const message = tipText(t.diagnostic?.message || t.error || reason);
-  if (message) {
+  const timeouts = t.summary?.timed_out ?? 0;
+  const mainTimeout = t.diagnostic?.code === "navigation_timeout";
+  if (
+    message &&
+    !(timeouts && t.end_reason === "completed" && !t.error && !t.diagnostic)
+  ) {
     notices.push({
       message,
+      showTimeouts: mainTimeout && timeouts > 0,
       details: [
         reason ? `${reason}。本次扫描仅代表实际访问和观察范围` : message,
         reason && message !== reason && message,
@@ -109,8 +120,21 @@ function scanNotices(t?: ScanTask): ScanNotice[] {
             : "info",
     });
   }
+  if (timeouts > 0 && !mainTimeout) {
+    const opened = t.options.mode === "quick" && t.summary?.visited_pages === 1;
+    notices.push({
+      message: opened
+        ? `页面已打开 · ${timeouts} 个资源超时`
+        : `${timeouts} 条请求超时`,
+      details:
+        "点击可查看本次全部超时请求。主文档已完成时，图片、样式或脚本超时只计入对应请求，页面仍计为已访问",
+      tone: "warning",
+      showTimeouts: true,
+    });
+  }
   if (
     !active(t) &&
+    !(mainTimeout && t.options.mode === "quick") &&
     t.summary &&
     (t.summary.failed_pages ||
       t.summary.blocked_pages ||
@@ -133,6 +157,25 @@ function scanNotices(t?: ScanTask): ScanNotice[] {
 }
 const levels: Record<string, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
 const requestFailedLabel = "请求失败";
+const requestStates: Record<string, string> = {
+  pending: "等待响应",
+  responding: "接收中",
+  finished: "已完成",
+  failed: "失败",
+  timed_out: "超时",
+  interrupted: "已中断",
+  redirected: "已重定向",
+  open: "连接中",
+  closed: "已关闭",
+};
+
+function requestStatus(req: NetworkRequest) {
+  const state = requestStates[req.state] || req.state;
+  if (!req.status_code) return state;
+  return ["failed", "timed_out", "interrupted"].includes(req.state)
+    ? `${req.status_code} · ${state}`
+    : String(req.status_code);
+}
 const observationNames: Record<string, string> = {
   quiet: "达到静默阈值",
   window: "达到本页观察上限",
@@ -192,6 +235,16 @@ export default function AnalysisPanel(p: Props) {
   );
   const filter = (key: keyof RequestFilter, value: string) =>
     p.setFilter({ ...p.filter, page: 0, [key]: value });
+  function openTimeouts() {
+    p.setFilter({
+      host: "",
+      method: "",
+      type: "",
+      status: "timed_out",
+      page: 0,
+    });
+    p.setTab(1);
+  }
   const stageEvents = p.logs.filter((l) =>
     [
       "created",
@@ -223,7 +276,7 @@ export default function AnalysisPanel(p: Props) {
   return (
     <Paper
       component="section"
-      className="analysis-panel motion-surface"
+      className="analysis-panel"
       sx={{
         border: 1,
         borderColor: "divider",
@@ -281,14 +334,31 @@ export default function AnalysisPanel(p: Props) {
         />
         {notices.length > 0 && (
           <Box className="analysis-notices" role="status">
-            {notices.map(({ message, details, tone }) => (
+            {notices.map(({ message, details, tone, showTimeouts }) => (
               <Box className="analysis-notice" key={message}>
-                <Typography
-                  variant="body2"
-                  color={tone === "info" ? "text.secondary" : tone + ".main"}
-                >
-                  {message}
-                </Typography>
+                {showTimeouts ? (
+                  <Button
+                    size="small"
+                    color={tone}
+                    aria-label={`${message}，查看超时请求`}
+                    onClick={openTimeouts}
+                    sx={{
+                      py: 0.25,
+                      px: 0.5,
+                      textDecoration: "underline",
+                      textUnderlineOffset: "3px",
+                    }}
+                  >
+                    {message}
+                  </Button>
+                ) : (
+                  <Typography
+                    variant="body2"
+                    color={tone === "info" ? "text.secondary" : tone + ".main"}
+                  >
+                    {message}
+                  </Typography>
+                )}
                 <ContextHelp
                   label={`查看${message}详情`}
                   error={tone === "error"}
@@ -304,6 +374,7 @@ export default function AnalysisPanel(p: Props) {
       </Box>
       <Box className="analysis-tab-row" sx={{ borderColor: "divider" }}>
         <Tabs
+          selectionFollowsFocus
           aria-label="采集分析视图"
           value={p.tab}
           onChange={(_, value) => p.setTab(value)}
@@ -345,25 +416,36 @@ export default function AnalysisPanel(p: Props) {
             iconPosition="start"
             label="运行日志"
           />
+          <Tab
+            id="analysis-tab-help"
+            aria-controls="analysis-help"
+            icon={<HelpOutlineRounded sx={{ fontSize: 18 }} />}
+            iconPosition="start"
+            label="帮助"
+          />
         </Tabs>
         {scanInfo && (
-          <Typography
-            className="analysis-scan-info"
-            variant="caption"
-            color="text.secondary"
+          <Tooltip
+            describeChild
             title={
               !running && recordedInfo
                 ? `${nextInfo}\n${recordedInfo}`
                 : scanInfo
             }
           >
-            {scanInfo}
-          </Typography>
+            <Typography
+              className="analysis-scan-info"
+              variant="caption"
+              color="text.secondary"
+            >
+              {scanInfo}
+            </Typography>
+          </Tooltip>
         )}
       </Box>
       {p.tab === 0 && (
         <Box
-          className="analysis-body motion-panel scroll-region"
+          className="analysis-body scroll-region"
           tabIndex={0}
           sx={{ p: 2 }}
           role="tabpanel"
@@ -426,7 +508,7 @@ export default function AnalysisPanel(p: Props) {
                           label="查看请求失败统计说明"
                         >
                           「已取得响应」按是否收到 HTTP
-                          状态码统计，「请求失败」按请求最终状态统计。收到响应后如果加载失败，同一条请求会同时计入这两项
+                          状态码统计，「请求失败」包含超时。收到响应后如果加载失败，同一条请求会同时计入这两项
                         </ContextHelp>
                       )}
                     </Box>
@@ -436,7 +518,9 @@ export default function AnalysisPanel(p: Props) {
               {running && <LinearProgress sx={{ borderRadius: 2, mb: 2 }} />}
               <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
                 <Box component="strong" sx={{ mr: 1 }}>
-                  当前页面
+                  {t.options.mode === "interactive"
+                    ? "最近记录页面"
+                    : "当前页面"}
                 </Box>
                 {t.current_page || scanTargetLabel(t.target_url)}
               </Typography>
@@ -465,7 +549,6 @@ export default function AnalysisPanel(p: Props) {
                 {stageEvents.map((e, index, arr) => (
                   <Stack
                     key={e.id}
-                    className="motion-row"
                     direction="row"
                     sx={{ gap: 1.2, alignItems: "flex-start" }}
                   >
@@ -502,7 +585,7 @@ export default function AnalysisPanel(p: Props) {
       )}
       {p.tab === 1 && (
         <Box
-          className="analysis-body requests-body motion-panel"
+          className="analysis-body requests-body"
           role="tabpanel"
           id="analysis-requests"
           aria-labelledby="analysis-tab-requests"
@@ -541,31 +624,32 @@ export default function AnalysisPanel(p: Props) {
                 </MenuItem>
               ))}
             </TextField>
-            <TextField
-              select
-              label="类型"
-              title={p.filter.type || undefined}
-              value={p.filter.type}
-              onChange={(e) => filter("type", e.target.value)}
-            >
-              {[
-                "",
-                "Document",
-                "Fetch",
-                "XHR",
-                "Script",
-                "Stylesheet",
-                "Image",
-                "Font",
-                "WebSocket",
-                "Media",
-                "Other",
-              ].map((v) => (
-                <MenuItem value={v} key={v}>
-                  {v || "全部"}
-                </MenuItem>
-              ))}
-            </TextField>
+            <Tooltip describeChild title={p.filter.type || undefined}>
+              <TextField
+                select
+                label="类型"
+                value={p.filter.type}
+                onChange={(e) => filter("type", e.target.value)}
+              >
+                {[
+                  "",
+                  "Document",
+                  "Fetch",
+                  "XHR",
+                  "Script",
+                  "Stylesheet",
+                  "Image",
+                  "Font",
+                  "WebSocket",
+                  "Media",
+                  "Other",
+                ].map((v) => (
+                  <MenuItem value={v} key={v}>
+                    {v || "全部"}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Tooltip>
             <TextField
               select
               label="状态"
@@ -579,6 +663,7 @@ export default function AnalysisPanel(p: Props) {
                 ["4", "4xx"],
                 ["5", "5xx"],
                 ["failed", requestFailedLabel],
+                ["timed_out", "请求超时"],
               ].map(([v, label]) => (
                 <MenuItem value={v} key={v}>
                   {label}
@@ -590,6 +675,7 @@ export default function AnalysisPanel(p: Props) {
             className="scroll-region"
             role="region"
             aria-label="网络请求列表"
+            onKeyDown={(event) => moveListFocus(event, ["tbody tr[tabindex]"])}
             tabIndex={0}
             sx={{ flex: 1, minHeight: 120 }}
           >
@@ -610,7 +696,6 @@ export default function AnalysisPanel(p: Props) {
               <TableBody>
                 {p.requests.map((req) => (
                   <TableRow
-                    className="motion-row"
                     hover
                     key={req.id}
                     onClick={() => openDetail(req)}
@@ -623,7 +708,7 @@ export default function AnalysisPanel(p: Props) {
                     }}
                   >
                     <TableCell sx={{ whiteSpace: "nowrap" }}>
-                      {time(req.time)}
+                      <time dateTime={req.time}>{time(req.time)}</time>
                     </TableCell>
                     <TableCell>
                       <Typography
@@ -645,18 +730,15 @@ export default function AnalysisPanel(p: Props) {
                     <TableCell
                       sx={{
                         color:
-                          req.state === "failed" ||
-                          (req.status_code || 0) >= 400
-                            ? "error.main"
-                            : "text.primary",
+                          req.state === "timed_out"
+                            ? "warning.main"
+                            : req.state === "failed" ||
+                                (req.status_code || 0) >= 400
+                              ? "error.main"
+                              : "text.primary",
                       }}
                     >
-                      {req.status_code ||
-                        (req.state === "failed"
-                          ? "失败"
-                          : req.state === "interrupted"
-                            ? "已中断"
-                            : "等待")}
+                      {requestStatus(req)}
                     </TableCell>
                     <TableCell sx={{ whiteSpace: "nowrap" }}>
                       {req.duration_ms === undefined
@@ -701,7 +783,7 @@ export default function AnalysisPanel(p: Props) {
       )}
       {p.tab === 2 && (
         <Box
-          className="analysis-body motion-panel scroll-region"
+          className="analysis-body scroll-region"
           role="tabpanel"
           tabIndex={0}
           id="analysis-pages"
@@ -715,7 +797,7 @@ export default function AnalysisPanel(p: Props) {
       )}
       {p.tab === 3 && (
         <Box
-          className="analysis-body logs-body motion-panel"
+          className="analysis-body logs-body"
           sx={{ p: 2 }}
           role="tabpanel"
           id="analysis-logs"
@@ -822,6 +904,12 @@ export default function AnalysisPanel(p: Props) {
           </Box>
         </Box>
       )}
+      {p.tab === 4 && (
+        <AnalysisHelp
+          timeouts={t?.summary?.timed_out ?? 0}
+          showTimeouts={openTimeouts}
+        />
+      )}
       <Dialog
         aria-labelledby="request-detail-title"
         open={detailOpen}
@@ -848,14 +936,18 @@ export default function AnalysisPanel(p: Props) {
               <TableBody>
                 {Object.entries({
                   "请求 ID": detail.id,
-                  时间: detail.time,
+                  时间: (
+                    <Tooltip describeChild title={detail.time}>
+                      <time dateTime={detail.time}>{date(detail.time)}</time>
+                    </Tooltip>
+                  ),
                   URL: detail.url,
                   方法: detail.method,
                   "域名 / 主机": detail.hostname,
                   协议: detail.protocol || detail.scheme,
                   类型: detail.resource_type,
                   状态码: detail.status_code || "未获取",
-                  请求状态: detail.state,
+                  请求状态: requestStates[detail.state] || detail.state,
                   耗时:
                     detail.duration_ms === undefined
                       ? "未完成或未提供"
@@ -946,8 +1038,8 @@ function PageTable({
         <TableHead>
           <TableRow>
             <TableCell>页面地址</TableCell>
-            <TableCell align="center" sx={{ width: 88 }}>
-              最近状态
+            <TableCell align="center" sx={{ width: visited ? 96 : 88 }}>
+              {visited ? "首次访问" : "状态"}
             </TableCell>
             {visited && (
               <TableCell align="center" sx={{ width: 84 }}>
@@ -958,7 +1050,7 @@ function PageTable({
         </TableHead>
         <TableBody>
           {pages.slice(0, limit).map((page, index) => (
-            <TableRow key={index} className="motion-row" hover>
+            <TableRow key={index} hover>
               <TableCell sx={{ overflowWrap: "anywhere" }}>
                 <Typography variant="body2">{page.url}</Typography>
                 {page.reason && (
@@ -967,7 +1059,7 @@ function PageTable({
                     color="text.secondary"
                     sx={{ display: "block" }}
                   >
-                    {page.reason}
+                    {tipText(page.reason)}
                   </Typography>
                 )}
                 {page.observation_end && (
@@ -982,13 +1074,40 @@ function PageTable({
                   </Typography>
                 )}
               </TableCell>
-              <TableCell align="center">
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={pageNames[page.status] || page.status}
-                  color={page.status === "visited" ? "success" : "default"}
-                />
+              <TableCell
+                align="center"
+                sx={{
+                  fontVariantNumeric: "tabular-nums",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {visited ? (
+                  page.first_visited_at ? (
+                    <Tooltip
+                      describeChild
+                      title={
+                        date(page.first_visited_at) +
+                        (page.first_visit_route
+                          ? " · 页面内切换，未发起新的文档请求"
+                          : " · 首次成功访问的文档请求时间")
+                      }
+                    >
+                      <time dateTime={page.first_visited_at}>
+                        {time(page.first_visited_at)}
+                      </time>
+                    </Tooltip>
+                  ) : (
+                    <Tooltip describeChild title="旧版历史未记录首次访问时间">
+                      <span>—</span>
+                    </Tooltip>
+                  )
+                ) : (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={pageNames[page.status] || page.status}
+                  />
+                )}
               </TableCell>
               {visited && (
                 <TableCell
@@ -996,7 +1115,9 @@ function PageTable({
                   sx={{ fontVariantNumeric: "tabular-nums" }}
                 >
                   {page.visits || (
-                    <span title="旧版历史未记录重复访问次数">≥1</span>
+                    <Tooltip describeChild title="旧版历史未记录重复访问次数">
+                      <span>≥1</span>
+                    </Tooltip>
                   )}
                 </TableCell>
               )}

@@ -338,7 +338,7 @@ func (s *Server) Handler() http.Handler {
 		if handleError(w, err) {
 			return
 		}
-		settings := model.Settings{TaskEventLimit: current.TaskEventLimit}
+		settings := model.Settings{TaskEventLimit: current.TaskEventLimit, ThemeColor: current.ThemeColor}
 		if !decode(w, r, &settings) {
 			return
 		}
@@ -363,7 +363,13 @@ func (s *Server) Handler() http.Handler {
 		respond(w, 200, body)
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "接口不存在") })
-	mux.Handle("/", webui.Handler())
+	mux.Handle("/", webui.Handler(func() (string, string) {
+		settings, err := s.Store.Settings()
+		if err != nil {
+			return "", ""
+		}
+		return settings.Theme, settings.ThemeColor
+	}))
 	return s.guard(apiBudgets(mux))
 }
 

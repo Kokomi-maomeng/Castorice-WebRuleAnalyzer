@@ -129,7 +129,7 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 		tree, err := page.GetFrameTree().Do(ctx)
 		if err == nil {
 			r.mu.Lock()
-			r.mainFrame = tree.Frame.ID
+			r.rootTab.mainFrame = tree.Frame.ID
 			r.mu.Unlock()
 		}
 		return err
@@ -147,6 +147,14 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 	r.revision++
 	r.mu.Unlock()
 	if o.Mode == "interactive" {
+		if session.endpoint == "" {
+			// The local allocator writes its loopback endpoint into this task's private profile.
+			port, path := readDevToolsPort(profile)
+			if port == 0 {
+				return "browser_cdp_failed", errors.New("无法读取采集浏览器的调试端口")
+			}
+			session.endpoint = fmt.Sprintf("ws://127.0.0.1:%d%s", port, path)
+		}
 		return runInteractive(ctx, r, proxy, target, session)
 	}
 	lost := chromedp.FromContext(tabCtx).Browser.LostConnection
@@ -193,15 +201,28 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			}
 			continue
 		}
+		if visited > 0 {
+			if err = pause(ctx, time.Duration(o.IntervalMillis)*time.Millisecond); err != nil {
+				return "interrupted", err
+			}
+		}
 		r.page(item.raw, item.depth, "visiting", "")
-		r.mu.Lock()
-		r.task.MainStatus = 0
-		r.task.PageTitle = ""
-		r.mu.Unlock()
 		r.log("INFO", "navigation", "访问 "+security.RedactURL(item.raw))
 		navCtx, cancel := context.WithTimeout(tabCtx, time.Duration(o.NavigationSeconds)*time.Second)
+		deadline, _ := navCtx.Deadline()
 		response, navErr := chromedp.RunResponse(navCtx, chromedp.Navigate(item.raw))
 		cancel()
+		var pageNote string
+		if errors.Is(navErr, context.DeadlineExceeded) && ctx.Err() == nil && tabCtx.Err() == nil {
+			if opened, note := r.navigationDeadline(deadline); opened {
+				navErr, pageNote = nil, note
+			} else {
+				// Do not let a late document replace the next page.
+				stopCtx, stop := context.WithTimeout(tabCtx, time.Second)
+				_ = chromedp.Run(stopCtx, page.StopLoading())
+				stop()
+			}
+		}
 		if navErr == nil && response != nil && response.Status >= 400 {
 			navErr = fmt.Errorf("目标页面返回 HTTP %d", response.Status)
 		}
@@ -220,7 +241,7 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			r.revision++
 			r.mu.Unlock()
 		}
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && (navErr == nil || status >= 400) {
 			metadataCtx, metadataCancel := context.WithTimeout(tabCtx, 2*time.Second)
 			var title, current string
 			if chromedp.Run(metadataCtx, chromedp.Title(&title), chromedp.Location(&current)) == nil {
@@ -256,8 +277,12 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			default:
 			}
 		} else {
-			r.page(item.raw, item.depth, "visited", "")
-			r.log("INFO", "page_loaded", "页面已加载，继续监听异步请求")
+			r.page(item.raw, item.depth, "visited", pageNote)
+			if pageNote != "" {
+				r.log("WARN", "page_loaded", pageNote+"，继续监听异步请求")
+			} else {
+				r.log("INFO", "page_loaded", "页面已加载，继续监听异步请求")
+			}
 		}
 		if navErr != nil {
 			if o.Mode == "quick" {
@@ -338,9 +363,6 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			}
 		}
 		r.log("INFO", "explore", fmt.Sprintf("已访问 %d 页，待访问 %d 页", visited, len(queue)))
-		if err = pause(ctx, time.Duration(o.IntervalMillis)*time.Millisecond); err != nil {
-			return "interrupted", err
-		}
 	}
 	if visited > 0 && navigationFailures == visited {
 		return "navigation_failed", errors.New("本次所有页面均未能完成导航")
@@ -443,9 +465,16 @@ func (r *runtimeTask) page(raw string, depth int, status, reason string) {
 		r.task.Pages = append(r.task.Pages, model.PageRecord{URL: location.display, Depth: depth, Status: status, Reason: reason})
 	}
 	if status == "visited" {
-		r.task.Pages[r.pagesByKey[location.key]].Visits++
+		record := &r.task.Pages[r.pagesByKey[location.key]]
+		record.Visits++
+		record.FirstVisitedAt = r.rootTab.pageStart
+		record.FirstVisitRoute = r.rootTab.routeStart
 	}
 	if status == "visiting" {
+		r.navigation = autoNavigation{}
+		r.mainDocumentHost = ""
+		r.task.MainStatus, r.task.PageTitle = 0, ""
+		r.rootTab.pageStart, r.rootTab.routeStart = time.Time{}, false
 		r.task.CurrentPage = location.display
 	}
 	r.revision++

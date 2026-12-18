@@ -179,7 +179,9 @@ func (s *Store) Requests(id string, f RequestFilter) ([]model.NetworkRequest, in
 		args = append(args, f.Type)
 	}
 	if f.Status == "failed" {
-		where += ` AND state='failed'`
+		where += ` AND state IN ('failed','timed_out')`
+	} else if f.Status == "timed_out" {
+		where += ` AND state='timed_out'`
 	} else if f.Status != "" {
 		where += ` AND CAST(status AS TEXT) LIKE ?`
 		args = append(args, f.Status+"%")

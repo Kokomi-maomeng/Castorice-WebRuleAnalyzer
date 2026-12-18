@@ -15,19 +15,38 @@ import (
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/storage"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 )
 
 const MaxRequests = 20000
 const MaxEvents = 2000
 
+// Request IDs and unfinished navigations belong to one browser target.
+// All tab state and the combined task ledger are guarded by runtimeTask.mu.
+type scanTab struct {
+	closed        bool
+	mainStatus    int
+	pageStart     time.Time
+	routeStart    bool
+	mainFrame     cdp.FrameID
+	active        map[network.RequestID]string
+	pageRequest   network.RequestID
+	pageLoader    cdp.LoaderID
+	pageURL       observedPage
+	pageRoute     observedPage
+	pendingRoutes []routeVisits
+	pageResult    string
+}
+
 type runtimeTask struct {
-	mainFrame         cdp.FrameID
+	rootTab           scanTab
+	navigation        autoNavigation
+	currentTab        *scanTab
 	mainDocumentHost  string
 	mu                sync.Mutex
 	task              model.ScanTask
 	requests          map[string]model.NetworkRequest
 	domains           map[string]model.DomainRecord
-	active            map[network.RequestID]string
 	starts            map[string]float64
 	dirtyRequests     map[string]bool
 	dirtyDomains      map[string]bool
@@ -38,13 +57,8 @@ type runtimeTask struct {
 	lastRequest       time.Time
 	limit             bool
 	pageLimit         bool
-	pageRequest       network.RequestID
-	pageLoader        cdp.LoaderID
-	pageURL           observedPage
+	pageLimitReached  chan struct{}
 	pageVersion       uint64
-	pageRoute         observedPage
-	pendingRoutes     []routeVisits
-	pageResult        string
 	pagesByKey        map[[sha256.Size]byte]int
 	pageFailureFor    func(string) *model.Diagnostic
 	recordingFinished bool
@@ -56,7 +70,14 @@ type runtimeTask struct {
 }
 
 func newRuntime(task model.ScanTask) *runtimeTask {
-	return &runtimeTask{task: task, requests: map[string]model.NetworkRequest{}, domains: map[string]model.DomainRecord{}, active: map[network.RequestID]string{}, starts: map[string]float64{}, dirtyRequests: map[string]bool{}, dirtyDomains: map[string]bool{}, events: []model.Event{}, pendingEvents: []model.Event{}, lastRequest: time.Now(), done: make(chan struct{}), pagesByKey: make(map[[sha256.Size]byte]int)}
+	return &runtimeTask{
+		task: task, requests: map[string]model.NetworkRequest{}, domains: map[string]model.DomainRecord{},
+		rootTab:       scanTab{active: map[network.RequestID]string{}, mainStatus: task.MainStatus},
+		starts:        map[string]float64{},
+		dirtyRequests: map[string]bool{}, dirtyDomains: map[string]bool{},
+		lastRequest: time.Now(), done: make(chan struct{}),
+		pagesByKey: make(map[[sha256.Size]byte]int), pageLimitReached: make(chan struct{}),
+	}
 }
 
 // The display URL goes to history. The navigation key exists only in memory.
@@ -106,7 +127,10 @@ func (r *runtimeTask) summaryLocked() *model.RequestSummary {
 		if req.StatusCode >= 400 {
 			s.HTTPError++
 		}
-		if req.State == "failed" {
+		if req.State == "timed_out" {
+			s.TimedOut++
+		}
+		if req.State == "failed" || req.State == "timed_out" {
 			s.ConnectionFailed++
 		}
 		if req.State == "pending" || req.State == "responding" || req.State == "interrupted" {
@@ -158,10 +182,10 @@ func wallTime(t *cdp.TimeSinceEpoch) time.Time {
 	return t.Time().UTC()
 }
 
-func (r *runtimeTask) add(id network.RequestID, raw, method, resource, source, init string, wall time.Time, mono float64) {
+func (r *runtimeTask) add(tab *scanTab, id network.RequestID, raw, method, resource, source, init string, wall time.Time, mono float64) {
 	// A new redirect hop owns this ID. If it cannot be recorded, later events
 	// must not be attributed to the previous hop.
-	delete(r.active, id)
+	delete(tab.active, id)
 	u, err := url.Parse(raw)
 	if err != nil || !(u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "ws" || u.Scheme == "wss") {
 		return
@@ -200,7 +224,7 @@ func (r *runtimeTask) add(id network.RequestID, raw, method, resource, source, i
 	r.dirtyDomains[host] = true
 	req := model.NetworkRequest{ID: key, CDPID: string(id), TaskID: r.task.ID, Time: wall, Method: method, URL: raw, Hostname: host, HostKind: kind, Scheme: u.Scheme, ResourceType: resource, SourcePage: security.RedactPageURL(source), Initiator: init, State: "pending", FirstDomain: !exists}
 	r.requests[key] = req
-	r.active[id] = key
+	tab.active[id] = key
 	r.starts[key] = mono
 	r.dirtyRequests[key] = true
 	r.task.RequestCount = len(r.requests)
@@ -208,20 +232,24 @@ func (r *runtimeTask) add(id network.RequestID, raw, method, resource, source, i
 	r.revision++
 }
 
-func (r *runtimeTask) update(id network.RequestID, fn func(*model.NetworkRequest)) {
-	key, ok := r.active[id]
+func (r *runtimeTask) update(tab *scanTab, id network.RequestID, fn func(*model.NetworkRequest)) {
+	key, ok := tab.active[id]
 	if !ok {
 		return
 	}
 	req := r.requests[key]
+	if req.State == "timed_out" {
+		// A late response or cancellation must not erase a recorded deadline.
+		return
+	}
 	fn(&req)
 	r.requests[key] = req
 	r.dirtyRequests[key] = true
 	r.revision++
 }
-func (r *runtimeTask) finish(id network.RequestID, mono float64, state, failure string) {
-	key := r.active[id]
-	r.update(id, func(req *model.NetworkRequest) {
+func (r *runtimeTask) finish(tab *scanTab, id network.RequestID, mono float64, state, failure string) {
+	key := tab.active[id]
+	r.update(tab, id, func(req *model.NetworkRequest) {
 		if start := r.starts[key]; start > 0 && mono >= start {
 			ms := (mono - start) * 1000
 			req.DurationMS = &ms
@@ -232,51 +260,87 @@ func (r *runtimeTask) finish(id network.RequestID, mono float64, state, failure 
 }
 
 func (r *runtimeTask) onEvent(ev any) {
+	r.onTabEvent(&r.rootTab, ev)
+}
+
+func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.recordingFinished {
+	if r.recordingFinished || tab.closed {
 		return
 	}
-	if r.task.Options.Mode == "interactive" {
-		r.onInteractiveEvent(ev)
+	if r.task.Options.Mode == "interactive" && !r.pageLimit {
+		r.onInteractiveEvent(tab, ev)
 	}
 	switch e := ev.(type) {
 	case *network.EventRequestWillBeSent:
-		if e.Type == network.ResourceTypeDocument && e.FrameID == r.mainFrame {
+		if r.task.Options.Mode != "interactive" && e.Type == network.ResourceTypeDocument && e.FrameID == tab.mainFrame {
+			r.navigation = autoNavigation{document: e.RequestID, loader: e.LoaderID}
+			r.task.MainStatus = 0
 			if u, err := url.Parse(e.Request.URL); err == nil {
 				r.mainDocumentHost = u.Hostname()
 			}
+			// Automatic scans list the requested URL, including the first hop of a redirect.
+			if tab.pageStart.IsZero() {
+				tab.pageStart = wallTime(e.WallTime)
+			}
 		}
 		if e.RedirectResponse != nil {
-			r.response(e.RequestID, e.RedirectResponse)
-			r.finish(e.RequestID, monotonic(e.Timestamp), "redirected", "")
+			r.response(tab, e.RequestID, e.RedirectResponse)
+			r.finish(tab, e.RequestID, monotonic(e.Timestamp), "redirected", "")
 		}
-		if r.task.RecordingPaused {
-			delete(r.active, e.RequestID)
+		// A late event may complete an existing request but cannot start a
+		// new one while the capped tab is closing.
+		if r.task.RecordingPaused || r.pageLimit {
+			delete(tab.active, e.RequestID)
 			return
 		}
-		r.add(e.RequestID, e.Request.URL+e.Request.URLFragment, e.Request.Method, string(e.Type), e.DocumentURL, initiator(e.Initiator), wallTime(e.WallTime), monotonic(e.Timestamp))
+		r.add(tab, e.RequestID, e.Request.URL+e.Request.URLFragment, e.Request.Method, string(e.Type), e.DocumentURL, initiator(e.Initiator), wallTime(e.WallTime), monotonic(e.Timestamp))
+		if r.task.Options.Mode != "interactive" {
+			r.navigation.track(e)
+		}
 	case *network.EventResponseReceived:
-		if r.task.Options.Mode != "interactive" && e.Type == network.ResourceTypeDocument && e.FrameID == r.mainFrame && e.Response != nil {
+		if r.task.Options.Mode != "interactive" && e.RequestID == r.navigation.document && e.Type == network.ResourceTypeDocument && e.FrameID == tab.mainFrame && e.Response != nil {
 			r.task.MainStatus = int(e.Response.Status)
 			r.task.CurrentPage = security.RedactPageURL(e.Response.URL)
 		}
-		r.response(e.RequestID, e.Response)
+		r.response(tab, e.RequestID, e.Response)
 	case *network.EventLoadingFinished:
-		r.finish(e.RequestID, monotonic(e.Timestamp), "finished", "")
+		delete(r.navigation.assets, e.RequestID)
+		r.finish(tab, e.RequestID, monotonic(e.Timestamp), "finished", "")
 	case *network.EventLoadingFailed:
-		r.finish(e.RequestID, monotonic(e.Timestamp), "failed", e.ErrorText)
+		delete(r.navigation.assets, e.RequestID)
+		state := "failed"
+		if !e.Canceled && security.BrowserTimeout(e.ErrorText) {
+			state = "timed_out"
+		}
+		r.finish(tab, e.RequestID, monotonic(e.Timestamp), state, e.ErrorText)
+	case *page.EventFrameNavigated:
+		if r.task.Options.Mode != "interactive" && e.Frame.ID == tab.mainFrame {
+			r.navigation.committed = e.Frame.LoaderID != "" && e.Frame.LoaderID == r.navigation.loader && e.Frame.UnreachableURL == ""
+		}
+	case *page.EventNavigatedWithinDocument:
+		if r.task.Options.Mode != "interactive" && e.FrameID == tab.mainFrame && tab.pageStart.IsZero() {
+			tab.pageStart, tab.routeStart = time.Now().UTC(), true
+		}
 	case *network.EventWebSocketCreated:
-		if !r.task.RecordingPaused {
-			r.add(e.RequestID, e.URL, "GET", "WebSocket", r.task.CurrentPage, initiator(e.Initiator), time.Now().UTC(), 0)
+		if !r.task.RecordingPaused && !r.pageLimit {
+			source := r.task.CurrentPage
+			if r.task.Options.Mode == "interactive" {
+				source = tab.pageRoute.display
+				if source == "" {
+					source = tab.pageURL.display
+				}
+			}
+			r.add(tab, e.RequestID, e.URL, "GET", "WebSocket", source, initiator(e.Initiator), time.Now().UTC(), 0)
 		}
 	case *network.EventWebSocketWillSendHandshakeRequest:
-		r.update(e.RequestID, func(req *model.NetworkRequest) {
+		r.update(tab, e.RequestID, func(req *model.NetworkRequest) {
 			r.starts[req.ID] = monotonic(e.Timestamp)
 			req.Time = wallTime(e.WallTime)
 		})
 	case *network.EventWebSocketHandshakeResponseReceived:
-		r.update(e.RequestID, func(req *model.NetworkRequest) {
+		r.update(tab, e.RequestID, func(req *model.NetworkRequest) {
 			req.StatusCode = int(e.Response.Status)
 			req.State = "open"
 			req.Protocol = "websocket"
@@ -286,20 +350,20 @@ func (r *runtimeTask) onEvent(ev any) {
 			}
 		})
 	case *network.EventWebSocketClosed:
-		r.update(e.RequestID, func(req *model.NetworkRequest) {
+		r.update(tab, e.RequestID, func(req *model.NetworkRequest) {
 			if req.State != "failed" {
 				req.State = "closed"
 			}
 		})
 	case *network.EventWebSocketFrameError:
-		r.finish(e.RequestID, monotonic(e.Timestamp), "failed", e.ErrorMessage)
+		r.finish(tab, e.RequestID, monotonic(e.Timestamp), "failed", e.ErrorMessage)
 	}
 }
-func (r *runtimeTask) response(id network.RequestID, response *network.Response) {
+func (r *runtimeTask) response(tab *scanTab, id network.RequestID, response *network.Response) {
 	if response == nil {
 		return
 	}
-	r.update(id, func(req *model.NetworkRequest) {
+	r.update(tab, id, func(req *model.NetworkRequest) {
 		req.StatusCode = int(response.Status)
 		req.Protocol = response.Protocol
 		req.RemoteIP = response.RemoteIPAddress
@@ -318,7 +382,11 @@ func (r *runtimeTask) requestsPage(f storage.RequestFilter) ([]model.NetworkRequ
 			continue
 		}
 		if f.Status == "failed" {
-			if req.State != "failed" {
+			if req.State != "failed" && req.State != "timed_out" {
+				continue
+			}
+		} else if f.Status == "timed_out" {
+			if req.State != "timed_out" {
 				continue
 			}
 		} else if f.Status != "" && !strings.HasPrefix(fmt.Sprint(req.StatusCode), f.Status) {

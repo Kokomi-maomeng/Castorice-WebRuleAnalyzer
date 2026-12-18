@@ -1,3 +1,4 @@
+import { moveListFocus } from "../utils/selection";
 import {
   useEffect,
   useId,
@@ -20,6 +21,7 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  LinearProgress,
   Link,
   MenuItem,
   Stack,
@@ -62,6 +64,7 @@ export default function RuleLibrary(p: Props) {
   latest.current = { content, draft };
   const [clearing, setClearing] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showProgress, setShowProgress] = useState(false);
   const [error, setError] = useState("");
   const busy = clearing || !!updates.active;
   const [workspaceSize, setWorkspaceSize] = useState({ width: 0, height: 0 });
@@ -136,7 +139,7 @@ export default function RuleLibrary(p: Props) {
       setResizing(false);
       setSettingsOverride(undefined);
     };
-    const frame = requestAnimationFrame(resize);
+    resize();
     const observer =
       typeof ResizeObserver === "undefined"
         ? undefined
@@ -144,7 +147,6 @@ export default function RuleLibrary(p: Props) {
     observer?.observe(workspace);
     window.addEventListener("resize", resize);
     return () => {
-      cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener("resize", resize);
     };
@@ -198,15 +200,23 @@ export default function RuleLibrary(p: Props) {
     };
   }, [query, revision, inFlightSources, setSources, clearing]);
   useEffect(() => {
-    if (!selected) return;
+    if (!loading) return;
+    const timer = setTimeout(() => setShowProgress(true), 220);
+    return () => {
+      clearTimeout(timer);
+      setShowProgress(false);
+    };
+  }, [loading]);
+  useEffect(() => {
+    if (!selected) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError("");
-    if (latest.current.content?.id !== selected) {
-      setContent(undefined);
-      setDraft("");
-      setIncoming(undefined);
-    }
+    // Leave the current reader in place until its replacement is ready.
+    if (latest.current.content?.id !== selected) setIncoming(undefined);
     async function open() {
       try {
         let c: RuleCategory;
@@ -253,7 +263,13 @@ export default function RuleLibrary(p: Props) {
           }
         }
       } catch (e) {
-        if (!cancelled) setError(errorMessage(e));
+        if (!cancelled) {
+          setError(errorMessage(e));
+          if (latest.current.content?.id !== selected) {
+            setContent(undefined);
+            setDraft("");
+          }
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -376,6 +392,7 @@ export default function RuleLibrary(p: Props) {
               className="category-list scroll-region"
               role="navigation"
               aria-label="规则分类列表"
+              onKeyDown={(event) => moveListFocus(event, [".category-button"])}
               tabIndex={0}
               inert={!wide && settingsOpen}
               aria-hidden={!wide && settingsOpen}
@@ -462,8 +479,19 @@ export default function RuleLibrary(p: Props) {
             )}
             <Box
               className="rule-reader-toolbar"
-              sx={{ borderColor: "divider" }}
+              sx={{ borderColor: "divider", position: "relative" }}
             >
+              {content && loading && showProgress && (
+                <LinearProgress
+                  aria-label="正在加载规则原文"
+                  sx={{
+                    position: "absolute",
+                    insetInline: 0,
+                    bottom: 0,
+                    height: 2,
+                  }}
+                />
+              )}
               <Box className="rule-reader-label">
                 <Typography sx={{ fontWeight: 650 }}>
                   {content
@@ -477,8 +505,8 @@ export default function RuleLibrary(p: Props) {
                   </Typography>
                 )}
               </Box>
-              {content && !loading && (wide || !settingsOpen) && (
-                <Box className="rule-reader-actions">
+              {content && (wide || !settingsOpen) && (
+                <Box className="rule-reader-actions" inert={loading}>
                   <SelectAllTextButton editorRef={editor} />
                   <Button
                     size="small"
@@ -516,7 +544,10 @@ export default function RuleLibrary(p: Props) {
             </Box>
             <Box
               className="rule-reader"
-              inert={!wide && settingsOpen}
+              aria-busy={loading}
+              inert={
+                (!wide && settingsOpen) || (loading && content?.id !== selected)
+              }
               aria-hidden={!wide && settingsOpen}
             >
               {incoming && (
@@ -541,7 +572,7 @@ export default function RuleLibrary(p: Props) {
                   规则已更新，临时编辑已保留。采用新原文会丢弃当前旧版草稿
                 </Alert>
               )}
-              {loading ? (
+              {loading && !content ? (
                 <Stack
                   sx={{
                     flex: 1,
@@ -556,6 +587,7 @@ export default function RuleLibrary(p: Props) {
               ) : content ? (
                 <>
                   <NumberedTextEditor
+                    key={content.id}
                     editorRef={editor}
                     label="规则原文编辑区"
                     value={draft}
@@ -665,7 +697,7 @@ export default function RuleLibrary(p: Props) {
         <DialogTitle id="clear-library-title">清理规则库</DialogTitle>
         <DialogContent dividers>
           <Typography id="clear-library-description" variant="body2">
-            此操作会移除本地已下载的规则和原文。需要时可重新下载。
+            此操作会移除本地已下载的规则和原文。需要时可重新下载
           </Typography>
           {clearError && (
             <Alert severity="error" sx={{ mt: 1 }}>
@@ -704,7 +736,10 @@ export default function RuleLibrary(p: Props) {
           {details === "license" ? "上游许可证" : "域名规则转换提示"}
         </DialogTitle>
         <DialogContent dividers>
-          <Box component="pre" sx={{ fontSize: 12 }}>
+          <Box
+            component="pre"
+            sx={{ fontFamily: "var(--font-ui)", fontSize: "0.8125rem" }}
+          >
             {details === "license"
               ? source?.license_text || "请更新来源以获取许可证"
               : "以下条目不参与规则转换，原文件中仍完整保留\n\n" +

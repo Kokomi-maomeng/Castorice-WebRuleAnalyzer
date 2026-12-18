@@ -60,6 +60,8 @@ try {
  await page.getByRole('button', { name: '软件设置', exact: true }).click();
  const config = page.getByRole('dialog', { name: '软件设置' });
  await config.waitFor();
+ await config.getByRole('button', {name:'扫描配置',exact:true}).click();
+ await config.getByLabel('每页最长观察 / 秒').waitFor();
  assert(await config.getByLabel('每页最长观察 / 秒').isVisible());
  assert.equal(await config.getByLabel('探索深度').count(), 0);
  await config.getByRole('tab', { name: '深度', exact: true }).click();
@@ -75,8 +77,8 @@ try {
  assert.deepEqual(await page.locator('.workspace').boundingBox(), before, 'settings changed workspace layout');
  await page.getByRole('button', { name: '软件设置', exact: true }).click();
  const settings = page.getByRole('dialog', { name: /软件设置/ });
- assert(await settings.getByText('浏览器与会话').evaluate((heading) =>
-   heading.getBoundingClientRect().top < [...heading.parentElement.children].find(node => node.textContent.includes('扫描参数')).getBoundingClientRect().top));
+ assert((await settings.getByRole('button', {name: '扫描配置', exact: true}).boundingBox()).y <
+   (await settings.getByRole('button', {name: '浏览器与会话', exact: true}).boundingBox()).y);
  assert.equal(await settings.getByRole('button', { name: /规则库|规则缓存/ }).count(), 0);
  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
  await settings.waitFor({ state: 'hidden' });
