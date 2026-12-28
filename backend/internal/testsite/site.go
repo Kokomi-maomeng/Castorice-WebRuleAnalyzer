@@ -19,6 +19,10 @@ var font []byte
 
 func Handler(mappedHosts bool) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		_, _ = fmt.Fprint(w, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><rect width="32" height="32" rx="8" fill="#6851ae"/><path d="M23 10a9 9 0 1 0 0 12" fill="none" stroke="white" stroke-width="4" stroke-linecap="round"/></svg>`)
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/second" && r.URL.Path != "/third" {
 			http.NotFound(w, r)

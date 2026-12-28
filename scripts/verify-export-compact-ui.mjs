@@ -11,7 +11,7 @@ const base = process.env.CASTORICE_TEST_URL || 'http://127.0.0.1:19135';
 const output = process.env.CASTORICE_UI_OUTPUT || path.join(root, '.runtime/export-compact-ui');
 await fs.mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: process.env.CASTORICE_UI_CHANNEL || 'chrome', headless: true });
-const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, screen: { width: 2560, height: 1600 }, deviceScaleFactor: 2 });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 800 }, screen: { width: 2560, height: 1600 }, deviceScaleFactor: 2 });
 const page = await context.newPage();
 const report = { passed: false, scalingModel: '2560x1600 physical, 200% device scale; 1280x800/720 CSS viewports', layouts: [], errors: [] };
 page.on('pageerror', error => report.errors.push(error.message));

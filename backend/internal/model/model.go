@@ -23,6 +23,7 @@ func DefaultOptions() ScanOptions {
 }
 
 type Settings struct {
+	Language       string      `json:"language"`
 	TaskEventLimit int         `json:"task_event_limit"`
 	Scan           ScanOptions `json:"scan"`
 	Theme          string      `json:"theme"`
@@ -33,10 +34,11 @@ type Settings struct {
 }
 
 func DefaultSettings() Settings {
-	return Settings{Scan: DefaultOptions(), Theme: "light", ThemeColor: "violet", LogLevel: "INFO", ExportFormat: "clash", Policy: "PROXY", TaskEventLimit: 2000}
+	return Settings{Scan: DefaultOptions(), Language: "system", Theme: "light", ThemeColor: "violet", LogLevel: "INFO", ExportFormat: "clash", Policy: "PROXY", TaskEventLimit: 2000}
 }
 
 type PageRecord struct {
+	Favicon         int         `json:"favicon,omitempty"`
 	FirstVisitedAt  time.Time   `json:"first_visited_at,omitzero"`
 	FirstVisitRoute bool        `json:"first_visit_route,omitempty"`
 	ObservationEnd  string      `json:"observation_end,omitempty"`
@@ -50,6 +52,9 @@ type PageRecord struct {
 }
 
 type ScanTask struct {
+	// One-based indices into a deduplicated list of small PNG thumbnails.
+	Favicons        []string        `json:"favicons,omitempty"`
+	CurrentFavicon  int             `json:"current_favicon,omitempty"`
 	EventRetention  *int            `json:"event_retention,omitempty"`
 	Diagnostic      *Diagnostic     `json:"diagnostic,omitempty"`
 	Summary         *RequestSummary `json:"summary,omitempty"`
@@ -183,6 +188,7 @@ type RuleSource struct {
 }
 
 type ExportJob struct {
+	Language         string            `json:"language,omitempty"`
 	CategoryVersions map[string]string `json:"category_versions,omitempty"`
 	TaskID           string            `json:"task_id"`
 	Mode             string            `json:"mode"`

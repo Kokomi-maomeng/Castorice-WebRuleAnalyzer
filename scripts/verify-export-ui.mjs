@@ -12,7 +12,7 @@ const releaseTag = 'v' + (await fs.readFile(path.join(root, 'VERSION'), 'utf8'))
 const output = process.env.CASTORICE_UI_OUTPUT || path.join(root, `.runtime/${releaseTag}-export-ui`);
 await fs.mkdir(output, { recursive: true });
 const browser = process.env.CASTORICE_UI_CDP ? await chromium.connectOverCDP(process.env.CASTORICE_UI_CDP) : await chromium.launch({ channel: 'chrome', headless: true });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));

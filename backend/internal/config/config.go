@@ -7,6 +7,11 @@ import (
 )
 
 func Validate(s model.Settings) error {
+	switch s.Language {
+	case "system", "zh-CN", "en":
+	default:
+		return &Error{"未知界面语言"}
+	}
 	if err := scanner.ValidateOptions(s.Scan); err != nil {
 		return err
 	}

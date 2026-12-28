@@ -5,6 +5,27 @@ const close = (page, label) => page.getByRole('button', { name: label, exact: tr
 const dialog = (page, label) => page.getByRole('dialog', { name: label, exact: true });
 const zoomFactors = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
+export async function verifyWheelZoom(page) {
+  const percentage = page.locator('.titlebar-zoom-value');
+  const viewport = () => page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
+  const original = await viewport();
+  await page.mouse.move(240, 170);
+  await page.keyboard.down('Control');
+  try {
+    for (const [dy, percent] of [[-120, 110], [120, 100]]) {
+      await page.mouse.wheel(0, dy);
+      await percentage.filter({ hasText: percent + '%' }).waitFor();
+      assert.equal(await percentage.getAttribute('aria-expanded'), 'true');
+      assert.equal(await page.evaluate(() => Number(getComputedStyle(document.body).zoom)), percent / 100);
+      assert.deepEqual(await viewport(), original, 'Host page zoom must stay unchanged');
+    }
+  } finally {
+    await page.keyboard.up('Control');
+  }
+  await page.keyboard.press('Control+0');
+  await page.locator('.titlebar-zoom-value[aria-expanded="false"]').waitFor();
+}
+
 async function setZoom(page, steps) {
   await page.keyboard.press('Control+0');
   for (let step = 0; step < Math.abs(steps); step++) {
@@ -73,14 +94,65 @@ export async function verifyModes(page) {
   await depth.hover();
   await hint.waitFor();
   assert(await quick.isChecked(), 'Hover does not change mode');
+  const saved = mode => page.waitForResponse(r => r.url().endsWith('/api/settings/scan-mode') &&
+    r.ok() && r.request().postDataJSON().mode === mode);
+  const rememberDepth = saved('explore');
   await depth.click();
   await page.mouse.move(0, 0);
   await hint.waitFor();
   assert(await depth.isChecked(), 'Click selects the mode and pins its hint');
   await address.click();
   await hint.waitFor({ state: 'hidden' });
+  await rememberDepth;
+  await page.reload();
+  await depth.waitFor();
+  assert(await depth.isChecked(), 'The last selection survives a reload without a scan');
+  assert.equal(await address.inputValue(), '');
+  const rememberQuick = saved('quick');
   await quick.click();
+  await rememberQuick;
   await address.click();
+}
+
+export async function verifyEmptyWorkspace(page) {
+  const viewport = page.viewportSize();
+  const layouts = [];
+  async function measure() {
+    const boxes = await page.locator('.workspace-empty').evaluateAll(nodes => nodes.map(node => {
+      const center = el => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2;
+      };
+      return { icon: center(node.querySelector('svg')), text: center(node.lastElementChild) };
+    }));
+    const [left, right] = boxes;
+    assert(left.icon && right.icon && Math.abs(left.icon - right.icon) < 1 &&
+      Math.abs(left.text - right.text) < 1, 'Blank panel alignment: ' + JSON.stringify(boxes));
+    return { icon: Math.abs(left.icon - right.icon), text: Math.abs(left.text - right.text) };
+  }
+  for (const [index, zoom] of zoomFactors.entries()) {
+    const width = Math.ceil((index % 2 ? 854 : 1440) * zoom);
+    const height = Math.ceil((index % 3 ? 720 : 480) * zoom);
+    await page.setViewportSize({ width, height });
+    await setZoom(page, index - 4);
+    layouts.push({ width, height, zoom, delta: await measure() });
+  }
+  await setZoom(page, 0);
+  await page.setViewportSize({ width: 851, height: 530 });
+  await close(page, '搜索域名').click();
+  await measure();
+  await close(page, '关闭域名搜索').click();
+  await page.setViewportSize({ width: 390, height: 700 });
+  await close(page, '实时分析').click();
+  const flow = page.locator('#analysis-flow');
+  assert(await flow.evaluate(node => {
+    const panel = node.getBoundingClientRect();
+    const prompt = node.querySelector('.workspace-empty').getBoundingClientRect();
+    return prompt.height > 0 && Math.abs(panel.top + panel.height / 2 - prompt.top - prompt.height / 2) < 1;
+  }), 'The single visible analysis prompt stays centered');
+  await page.setViewportSize(viewport);
+  await measure();
+  return layouts;
 }
 
 export async function verifySettings(page) {
@@ -89,6 +161,12 @@ export async function verifySettings(page) {
   const radio = name => settings.getByRole('radio', { name, exact: true });
   const cards = settings.locator('.scan-grid .settings-field');
   const accent = () => page.locator('.titlebar-brand svg').evaluate(node => getComputedStyle(node).color);
+  async function checkThemeIcons() {
+    const expected = await accent();
+    for (const name of ['显示模式', '主题色彩']) {
+      assert.equal(await section(name).locator('svg').first().evaluate(node => getComputedStyle(node).color), expected);
+    }
+  }
   const original = await accent();
   await close(page, '软件设置').click();
   await settings.waitFor();
@@ -141,13 +219,17 @@ export async function verifySettings(page) {
   const [select, clear] = await Promise.all([picker.boundingBox(), section('清理残留会话').boundingBox()]);
   assert(clear.x > select.x + select.width && Math.abs(clear.y - select.y) < 5, 'Session cleanup next to browser picker');
   await section('主题风格').click();
+  await section('显示模式').click();
+  await section('主题色彩').click();
   assert.equal(await settings.getByRole('radiogroup', {name: '主题色彩'}).getByRole('radio').count(), 10);
   await radio('深色').check();
   await radio('深海青').check();
   assert.equal(await accent(), 'rgb(77, 218, 217)');
+  await checkThemeIcons();
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#4ddad9');
   await radio('浅色').check();
   assert.equal(await accent(), 'rgb(0, 106, 106)');
+  await checkThemeIcons();
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#006a6a');
   await section('数据与日志').click();
   const groups = settings.locator('.defaults-group');
@@ -203,7 +285,8 @@ export async function verifyRuleLibrary(page, output) {
   const library = dialog(page, '开源规则库');
   const settings = library.getByRole('complementary', { name: '规则库设置' });
   const editor = library.getByRole('textbox', { name: '规则原文编辑区' });
-  const openPanel = () => close(library, '展开规则库设置');
+  const openPanel = () => close(library.locator('.rule-reader-toolbar'), '展开规则库设置');
+  const emptyAction = close(library.locator('.category-list'), '展开规则库设置');
   const closePanel = () => close(library, '收起规则库设置');
   try {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -307,11 +390,16 @@ export async function verifyRuleLibrary(page, output) {
     assert.equal(cleared, 1);
     await settings.getByRole('button', {name:'全部下载'}).waitFor();
     assert(await close(settings, '清理规则库').isDisabled());
-    assert.equal(await close(library, '打开规则库设置').count(), 0);
+    assert.equal(await emptyAction.count(), 0);
     await closePanel().click();
-    await close(library, '打开规则库设置').waitFor();
+    await emptyAction.waitFor();
     await library.getByText('尚未下载规则库').waitFor();
     await editor.waitFor({ state: 'hidden' });
+    assert.equal(await openPanel().innerText(), '展开规则库设置');
+    await emptyAction.click();
+    await closePanel().waitFor();
+    assert.equal(await closePanel().innerText(), '收起规则库设置');
+    assert(await closePanel().evaluate(button => button === document.activeElement));
     await close(library, '关闭规则库').click();
     await library.waitFor({ state: 'hidden' });
   } finally {
@@ -340,10 +428,10 @@ export async function verifyResponsive(page, output) {
     const compact = width / Number(state.zoom) <= 850;
     assert(state.scroll <= state.wide + 2, 'Workspace does not scroll horizontally: ' + JSON.stringify({ width, height, state }));
     if (compact) await close(page, '实时分析').click();
-    for (const label of [/网络请求/, /已访问页面/, /运行日志/, /^帮助$/, /抓取流程/]) {
-      const tab = page.getByRole('tab', { name: label });
+    for (const label of [/网络请求/, /已访问页面/, /运行日志/, /^帮助$/, /运行记录/]) {
+      const tab = page.getByRole(label.test('帮助') ? 'button' : 'tab', { name: label });
       await tab.click();
-      await page.getByRole('tabpanel', { name: label }).waitFor();
+      await page.getByRole(label.test('帮助') ? 'region':'tabpanel', { name: label }).waitFor();
       if (label.source === '网络请求') {
         const request = page.getByRole('region', { name: '网络请求列表' }).getByRole('row').nth(1);
         if (await request.count() && await request.getAttribute('tabindex') === '0') {
@@ -353,7 +441,7 @@ export async function verifyResponsive(page, output) {
       }
       if (label.source === '运行日志') await reachable(close(page, '复制日志'));
       if (label.test('帮助')) {
-        const help = page.getByRole('tabpanel', {name: '帮助'});
+        const help = page.getByRole('region', {name: '帮助'});
         await help.getByRole('radio', {name:'主文档超时'}).check();
         await help.getByText('已访问 0 页', {exact:true}).waitFor();
         await help.getByRole('radio', {name:'正常加载'}).check();
@@ -370,6 +458,9 @@ export async function verifyResponsive(page, output) {
       ['开源规则库', '开源规则库', '关闭规则库', '关闭规则库'],
       ['预览与导出规则', '预览与导出规则', '下载文件', '关闭导出'],
     ]) {
+      if (['软件设置', '网络诊断', '扫描历史'].includes(open) && !await close(page, open).isVisible()) {
+        await close(page, '更多工具').click();
+      }
       await close(page, open).click();
       const panel = dialog(page, title);
       await panel.waitFor();

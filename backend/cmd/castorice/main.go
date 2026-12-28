@@ -44,6 +44,10 @@ func main() {
 	version := flag.Bool("version", false, "显示版本")
 	doctor := flag.Bool("doctor", false, "启动空白采集浏览器，检查可用性和沙箱")
 	doctorVisible := flag.Bool("doctor-visible", false, "以可见模式运行浏览器预检")
+	if len(os.Args) > 1 && (os.Args[1] == "-h" || os.Args[1] == "-help" || os.Args[1] == "--help") {
+		localize := desktop.StartupText("")
+		flag.VisitAll(func(f *flag.Flag) { f.Usage = localize(f.Usage) })
+	}
 	flag.Parse()
 	if *version {
 		fmt.Println("Castorice-WebRuleAnalyzer " + model.Version)
@@ -51,7 +55,7 @@ func main() {
 	}
 	if *doctor {
 		if err := runDoctor(*dataDir, *browserPath, *doctorVisible); err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			fmt.Fprintln(os.Stderr, desktop.StartupText(*dataDir)(err.Error()))
 			os.Exit(1)
 		}
 		return
@@ -69,9 +73,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, err.Error())
 			desktop.RecordWorkerError(err)
 		}
-		slog.Error("应用退出", "error", err)
+		localize := desktop.StartupText(*dataDir)
+		slog.Error(localize("应用退出"), "error", localize(err.Error()))
 		if !*serverMode && *worker == "" {
-			desktop.Alert(err.Error())
+			desktop.Alert(localize(err.Error()))
 		}
 		os.Exit(1)
 	}
@@ -147,13 +152,14 @@ func runServer(options app.Options, testAllow, testMap, denyCIDRs string, noOpen
 	defer s.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	fmt.Printf("Castorice-WebRuleAnalyzer %s · Web分流规则分析器\n界面: %s\n数据: %s\n", model.Version, s.URL, options.DataDir)
+	localize := desktop.StartupText(options.DataDir)
+	fmt.Printf(localize("Castorice-WebRuleAnalyzer %s · Web分流规则分析器\n界面: %s\n数据: %s\n"), model.Version, s.URL, options.DataDir)
 	if s.AccessConfigured {
-		fmt.Println("访问用户为 castorice。密码位于数据目录的 access-password 或启动参数指定的文件。")
+		fmt.Println(localize("访问用户为 castorice。密码位于数据目录的 access-password 或启动参数指定的文件。"))
 	}
 	if !noOpen {
 		if err = browser.OpenURL(s.URL); err != nil {
-			slog.Warn("自动打开失败", "error", err)
+			slog.Warn(localize("自动打开失败"), "error", err)
 		}
 	}
 	select {

@@ -45,6 +45,7 @@ const (
 )
 
 var (
+	setDWMAttribute     = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
 	showWindow          = user32.NewProc("ShowWindow")
 	isWindowVisible     = user32.NewProc("IsWindowVisible")
 	isZoomed            = user32.NewProc("IsZoomed")
@@ -100,6 +101,7 @@ type windowsFrame struct {
 	closeStarted       time.Time
 	systemTheme        string
 	statePath          string
+	minimumWidth       int32
 }
 
 // The pinned WebView2 wrapper creates and shows its HWND in one call. Attach
@@ -146,10 +148,38 @@ func newWindowsFrame(options webview2.WebViewOptions, statePath string) (*window
 		return nil, errors.New("无法在显示前初始化桌面窗口栏")
 	}
 	frame.view = view
+	// The compositor handles clipping, shadows, snap and maximize. Older
+	// versions ignore this preference and retain their normal resize borders.
+	if setDWMAttribute.Find() == nil {
+		const dwmWindowCornerPreference = 33
+		round := uint32(2) // DWMWCP_ROUND
+		setDWMAttribute.Call(frame.hwnd, dwmWindowCornerPreference, uintptr(unsafe.Pointer(&round)), unsafe.Sizeof(round))
+	}
+	frame.updateMinimumWidth(0)
 	if zoomed, _, _ := isZoomed.Call(frame.hwnd); state.Maximized && zoomed == 0 {
 		showWindow.Call(frame.hwnd, swMaximize)
 	}
 	return frame, nil
+}
+
+// The wrapper's minimum size is measured in physical pixels. The title
+// bar is measured in logical pixels independently of workspace zoom.
+func minimumWidthAtDPI(dpi uintptr) int32 {
+	if dpi < 96 || dpi > 960 {
+		dpi = 96
+	}
+	return int32((minWindowWidth*dpi + 95) / 96)
+}
+
+func (f *windowsFrame) updateMinimumWidth(dpi uintptr) {
+	if f.view == nil {
+		return
+	}
+	if dpi == 0 && getDPIForWindow.Find() == nil {
+		dpi, _, _ = getDPIForWindow.Call(f.hwnd)
+	}
+	f.minimumWidth = minimumWidthAtDPI(dpi)
+	f.view.SetSize(int(f.minimumWidth), minWindowHeight, webview2.HintMin)
 }
 
 func (f *windowsFrame) installBridge(origin string, paths portable.Paths) error {
@@ -183,6 +213,10 @@ func (f *windowsFrame) command(action string) {
 		postMessage.Call(f.hwnd, wmClose, 0, 0)
 	case "ready":
 		f.refreshSystemTheme()
+		var bounds windowRect
+		if ok, _, _ := getWindowRect.Call(f.hwnd, uintptr(unsafe.Pointer(&bounds))); ok != 0 && bounds.Right-bounds.Left < f.minimumWidth {
+			f.fitWindow(bounds)
+		}
 		if minimized, _, _ := isIconic.Call(f.hwnd); minimized == 0 {
 			zoomed, _, _ := isZoomed.Call(f.hwnd)
 			f.maximized = zoomed != 0
@@ -245,6 +279,7 @@ func (f *windowsFrame) windowProc(hwnd, message, wp, lp, id, data uintptr) uintp
 		}
 		return result
 	case wmDPIChanged:
+		f.updateMinimumWidth(wp & 0xffff)
 		if lp != 0 {
 			f.fitWindow(*windowMessageData[windowRect](lp))
 		}

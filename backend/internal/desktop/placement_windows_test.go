@@ -38,6 +38,14 @@ func TestRestoredWindowFitsWorkArea(t *testing.T) {
 	}
 }
 
+func TestTitleBarMinimumWidthUsesDisplayDPI(t *testing.T) {
+	for dpi, want := range map[uintptr]int32{0: 600, 96: 600, 120: 750, 144: 900, 192: 1200} {
+		if got := minimumWidthAtDPI(dpi); got != want {
+			t.Errorf("dpi %d: got %d want %d", dpi, got, want)
+		}
+	}
+}
+
 func TestWindowStateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "window.json")
 	for _, bad := range []string{"{", "null", "{}", `{"Width":-10,"Height":20,"Maximized":true}`, `{"Width":2147483648,"Height":200}`} {

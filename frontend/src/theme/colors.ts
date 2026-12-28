@@ -1,13 +1,23 @@
+import { tr, type MessageKey } from "../i18n";
 // A stable swatch identifies each palette in both display modes.
 function palette(
-  label: string,
+  label: MessageKey,
   light: string,
   dark: string,
   secondary: string,
   secondaryDark: string,
   swatch = light,
 ) {
-  return { label, light, dark, secondary, secondaryDark, swatch };
+  return {
+    get label() {
+      return tr(label);
+    },
+    light,
+    dark,
+    secondary,
+    secondaryDark,
+    swatch,
+  };
 }
 
 export const themeColors = {

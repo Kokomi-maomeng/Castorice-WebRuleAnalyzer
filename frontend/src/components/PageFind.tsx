@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { Tooltip } from "@mui/material";
 import {
   useEffect,
@@ -297,7 +298,7 @@ export default function PageFind({
   const countLabel = query.trim()
     ? count
       ? `${results.index + 1} / ${count}${results.overflow ? "+" : ""}`
-      : "无匹配"
+      : tr("无匹配")
     : "";
 
   return createPortal(
@@ -332,15 +333,15 @@ export default function PageFind({
           <Paper
             component="section"
             role="search"
-            aria-label="页面查找"
+            aria-label={tr("页面查找")}
             inert={!open}
             className="page-find-bar"
             elevation={8}
             sx={{ borderColor: "divider" }}
           >
-            <Tooltip describeChild title="拖动查找栏，或用方向键移动">
+            <Tooltip describeChild title={tr("拖动查找栏，或用方向键移动")}>
               <IconButton
-                aria-label="移动查找栏"
+                aria-label={tr("移动查找栏")}
                 size="small"
                 className="page-find-handle"
                 onPointerDown={(event) => {
@@ -387,9 +388,9 @@ export default function PageFind({
             <InputBase
               inputRef={field}
               value={query}
-              placeholder="查找页面文字"
+              placeholder={tr("查找页面文字")}
               className="page-find-input"
-              inputProps={{ "aria-label": "查找页面文字", maxLength: 256 }}
+              inputProps={{ "aria-label": tr("查找页面文字"), maxLength: 256 }}
               onChange={(event) => {
                 reveal.current = true;
                 setQuery(event.target.value);
@@ -412,29 +413,36 @@ export default function PageFind({
             </Typography>
             <Tooltip
               describeChild
-              title={count ? "上一个匹配（Shift+Enter）" : ""}
+              title={count ? tr("上一个匹配（Shift+Enter）") : ""}
             >
               <IconButton
                 size="small"
                 disabled={!count}
-                aria-label="上一个匹配"
+                aria-label={tr("上一个匹配")}
                 onClick={() => step(-1)}
               >
                 <KeyboardArrowUpRounded fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip describeChild title={count ? "下一个匹配（Enter）" : ""}>
+            <Tooltip
+              describeChild
+              title={count ? tr("下一个匹配（Enter）") : ""}
+            >
               <IconButton
                 size="small"
                 disabled={!count}
-                aria-label="下一个匹配"
+                aria-label={tr("下一个匹配")}
                 onClick={() => step(1)}
               >
                 <KeyboardArrowDownRounded fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip describeChild title="关闭查找（Esc）">
-              <IconButton size="small" aria-label="关闭查找" onClick={close}>
+            <Tooltip describeChild title={tr("关闭查找（Esc）")}>
+              <IconButton
+                size="small"
+                aria-label={tr("关闭查找")}
+                onClick={close}
+              >
                 <CloseRounded fontSize="small" />
               </IconButton>
             </Tooltip>

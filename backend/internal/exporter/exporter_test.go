@@ -11,6 +11,28 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+func TestExportLanguageKeepsRulesAndUserText(t *testing.T) {
+	j := job()
+	j.Mode = "merged"
+	records := domainRecords("app.example.com")
+	rules := []model.RuleCategory{cat(model.RuleEntry{Type: model.Domain, Value: "cdn.example.com"})}
+	zh, err := Build(j, records, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.Language = "en"
+	en, err := Build(j, records, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(en.Attribution, "Rule sources and licenses") || !strings.Contains(en.Content, "# Source test / app") || !strings.Contains(en.Content, "中文策略") || en.Filename != zh.Filename || !strings.Contains(zh.Content, "# 来源") {
+		t.Fatal(en, zh)
+	}
+	if strings.SplitN(en.Content, "rules:", 2)[1] != strings.SplitN(zh.Content, "rules:", 2)[1] {
+		t.Fatal("language changed rule data")
+	}
+}
+
 func TestObservedExportSkipsIncompleteNames(t *testing.T) {
 	result, err := Build(job(), domainRecords("unqualified", "app.example.com"), nil)
 	if err != nil || result.FinalRules != 1 || result.ObservedDomains != 1 || len(result.Warnings) != 1 ||

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { Tooltip } from "@mui/material";
 import { Box, Button, Link, Stack, Typography } from "@mui/material";
 import { DeleteOutlineRounded, BalanceRounded } from "@mui/icons-material";
@@ -45,7 +46,7 @@ export default function RuleLibrarySettings({
           id={id + "-title"}
           sx={{ fontWeight: 650, mr: "auto" }}
         >
-          规则库设置
+          {tr("规则库设置")}
         </Typography>
         <DownloadMissing updates={updates} disabled={clearing} />
         <CheckSources updates={updates} disabled={clearing} />
@@ -56,14 +57,14 @@ export default function RuleLibrarySettings({
             updates.active ||
             !sources.some((s) => s.category_count > 0)
               ? ""
-              : "清理规则库"
+              : tr("清理规则库")
           }
         >
           <Button
             className="library-clear"
             color="error"
             size="small"
-            aria-label="清理规则库"
+            aria-label={tr("清理规则库")}
             disabled={
               clearing ||
               !!updates.active ||
@@ -72,7 +73,7 @@ export default function RuleLibrarySettings({
             startIcon={<DeleteOutlineRounded />}
             onClick={onClear}
           >
-            <span className="library-clear-text">清理规则库</span>
+            <span className="library-clear-text">{tr("清理规则库")}</span>
           </Button>
         </Tooltip>
       </Stack>
@@ -117,14 +118,17 @@ export default function RuleLibrarySettings({
                 }}
               >
                 <Typography variant="caption">
-                  {source.loaded_count ?? 0} / {source.category_count ?? 0} 分类
+                  {source.loaded_count ?? 0} /{" "}
+                  {tr("{0} 分类", source.category_count ?? 0)}
                   {summary && " · " + summary}
                 </Typography>
                 <Typography variant="caption">
-                  检查于 {source.checked_at ? date(source.checked_at) : "—"}
+                  {tr("检查于 ")}
+                  {source.checked_at ? date(source.checked_at) : "—"}
                 </Typography>
                 <Typography variant="caption">
-                  更新于 {source.updated_at ? date(source.updated_at) : "—"}
+                  {tr("更新于 ")}
+                  {source.updated_at ? date(source.updated_at) : "—"}
                   {source.version && " · " + source.version.slice(0, 8)}
                 </Typography>
               </Stack>

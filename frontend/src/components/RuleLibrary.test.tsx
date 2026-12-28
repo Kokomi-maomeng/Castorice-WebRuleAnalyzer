@@ -5,6 +5,7 @@ import {
   render as renderWithProviders,
   screen,
   act,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { RuleUpdatesProvider } from "../hooks/useRuleUpdates";
@@ -212,7 +213,10 @@ it("无本地分类时检查成功或失败均不能清理，设置展开才隐�
   render(<RuleLibrary onClose={vi.fn()} notify={vi.fn()} />);
   const clear = screen.getByRole("button", { name: "清理规则库" });
   const check = screen.getByRole("button", { name: "检查更新" });
-  const open = () => screen.queryByRole("button", { name: "打开规则库设置" });
+  const open = () =>
+    within(
+      screen.getByRole("navigation", { name: "规则分类列表" }),
+    ).queryByRole("button", { name: "展开规则库设置" });
   await screen.findByRole("button", { name: "全部下载" });
   expect(clear).toBeDisabled();
   expect(open()).toBeNull();
@@ -225,8 +229,15 @@ it("无本地分类时检查成功或失败均不能清理，设置展开才隐�
       ).toBeEnabled();
     expect(clear).toBeDisabled();
   }
-  fireEvent.click(screen.getByRole("button", { name: "收起规则库设置" }));
+  const toggle = screen.getByRole("button", { name: "收起规则库设置" });
+  expect(toggle).toHaveTextContent("收起规则库设置");
+  fireEvent.click(toggle);
+  expect(toggle).toHaveTextContent("展开规则库设置");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).not.toHaveAttribute("title");
   expect(open()).toBeVisible();
   fireEvent.click(open()!);
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(open()).toBeNull();
 });

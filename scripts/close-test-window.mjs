@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { verifyWheelZoom } from './verify-responsive.mjs';
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
 const { chromium } = require('playwright-core');
 const port = Number(process.env.CASTORICE_DESKTOP_TEST_PORT || 19230);
@@ -67,8 +68,13 @@ try {
   assert.equal(await settings.getByRole('spinbutton').count(), 0);
   await settings.getByRole('button', { name: '数据与日志' }).click();
   await appearance.click();
-  await settings.getByRole('radio', { name: '跟随系统' }).check();
-  await settings.getByRole('radio', { name: '海湾蓝' }).check();
+  for (const [section, option] of [['显示模式', '跟随系统'], ['主题色彩', '海湾蓝']]) {
+   const toggle = settings.getByRole('button', { name: section, exact: true });
+   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+   await toggle.click();
+   const group = settings.getByRole('radiogroup', { name: section, exact: true });
+   await group.getByRole('radio', { name: option, exact: true }).check();
+  }
   assert.equal(await settings.getByRole('link', {name: 'GitHub 项目'}).getAttribute('href'), 'https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer');
   await settings.getByRole('button', { name: '保存设置' }).click();
   await settings.waitFor({ state: 'hidden' });
@@ -76,7 +82,9 @@ try {
   await page.reload();
   await page.getByText('等待首次发现', { exact: true }).waitFor();
   assert.equal(await page.locator('.titlebar-brand svg').evaluate(node => getComputedStyle(node).color), systemDark ? 'rgb(163, 201, 245)' : 'rgb(56, 97, 140)');
-  const zoom = (percent) => page.getByRole('button', { name: `缩放 ${percent}%，恢复默认缩放` });
+  await verifyWheelZoom(page);
+  const zoom = (percent) => page.getByRole('button', { name: new RegExp(`^缩放 ${percent}%，`) });
+  await zoom(100).click();
   await page.getByRole('button', { name: '放大', exact: true }).click();
   await zoom(110).waitFor();
   await page.keyboard.press('Control+=');
@@ -87,8 +95,8 @@ try {
   await zoom(100).waitFor();
   await page.getByRole('button', { name: '扫描历史', exact: true }).click();
   await page.getByRole('button', { name: /^打开历史 / }).first().click();
-  await page.getByRole('tab',{name:'帮助',exact:true}).click();
-  const help = page.getByRole('tabpanel',{name:'帮助'});
+  await page.getByRole('button',{name:'帮助',exact:true}).click();
+  const help = page.getByRole('region',{name:'帮助'});
   await help.getByText('页面已打开，只有图片超时').waitFor();
   await help.getByRole('radio',{name:'主文档超时'}).check();
   await help.getByText('已访问 0 页',{exact:true}).waitFor();

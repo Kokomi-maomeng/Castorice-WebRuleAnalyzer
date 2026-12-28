@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { moveListFocus } from "../utils/selection";
 import {
   useEffect,
@@ -26,7 +27,6 @@ import {
   MenuItem,
   Stack,
   TextField,
-  Tooltip,
   Typography,
 } from "@mui/material";
 import {
@@ -295,7 +295,7 @@ export default function RuleLibrary(p: Props) {
       setLoading(false);
       setError("");
       setConfirmClear(false);
-      p.notify("已清理本地规则库");
+      p.notify(tr("已清理本地规则库"));
     } catch (e) {
       setClearError(errorMessage(e));
     } finally {
@@ -325,9 +325,9 @@ export default function RuleLibrary(p: Props) {
       className="library-dialog"
     >
       <DialogTitle id="rule-library-heading" className="dialog-heading">
-        <span id="rule-library-title">开源规则库</span>
+        <span id="rule-library-title">{tr("开源规则库")}</span>
         <IconButton
-          aria-label="关闭规则库"
+          aria-label={tr("关闭规则库")}
           onClick={p.onClose}
           sx={{ ml: "auto" }}
         >
@@ -342,8 +342,8 @@ export default function RuleLibrary(p: Props) {
               setQuery(e.target.value);
               setLimit(100);
             }}
-            placeholder="搜索分类或规则域名"
-            slotProps={{ htmlInput: { "aria-label": "搜索规则分类" } }}
+            placeholder={tr("搜索分类或规则域名")}
+            slotProps={{ htmlInput: { "aria-label": tr("搜索规则分类") } }}
             className="library-query"
           />
           <TextField
@@ -351,11 +351,13 @@ export default function RuleLibrary(p: Props) {
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value)}
             slotProps={{
-              select: { SelectDisplayProps: { "aria-label": "规则来源筛选" } },
+              select: {
+                SelectDisplayProps: { "aria-label": tr("规则来源筛选") },
+              },
             }}
             className="library-source-filter"
           >
-            <MenuItem value="all">所有来源</MenuItem>
+            <MenuItem value="all">{tr("所有来源")}</MenuItem>
             {sources.map((s) => (
               <MenuItem key={s.id} value={s.id}>
                 {s.id}
@@ -391,7 +393,7 @@ export default function RuleLibrary(p: Props) {
               id={categoryID}
               className="category-list scroll-region"
               role="navigation"
-              aria-label="规则分类列表"
+              aria-label={tr("规则分类列表")}
               onKeyDown={(event) => moveListFocus(event, [".category-button"])}
               tabIndex={0}
               inert={!wide && settingsOpen}
@@ -403,7 +405,7 @@ export default function RuleLibrary(p: Props) {
                 color="text.secondary"
                 sx={{ display: "block", p: 1 }}
               >
-                {list.length} 个分类 · 搜索本地缓存
+                {tr("{0} 个分类 · 搜索本地缓存", list.length)}
               </Typography>
               {list.slice(0, limit).map((c) => (
                 <Button
@@ -434,34 +436,38 @@ export default function RuleLibrary(p: Props) {
                       color={selected === c.id ? "inherit" : "text.secondary"}
                     >
                       {c.source} ·{" "}
-                      {c.loaded ? `${c.rule_count} 条域名规则` : "未缓存"}
+                      {c.loaded
+                        ? tr("{0} 条域名规则", c.rule_count)
+                        : tr("未缓存")}
                     </Typography>
                   </Box>
                 </Button>
               ))}
               {list.length > limit && (
                 <Button fullWidth onClick={() => setLimit((v) => v + 100)}>
-                  显示更多
+                  {tr("显示更多")}
                 </Button>
               )}
               {!list.length && (
-                <Box sx={{ p: 2 }}>
+                <Box sx={{ px: 1, py: 2 }}>
                   <Typography color="text.secondary">
                     {updates.active && !updates.checking
-                      ? "规则库正在下载，完成后即可搜索"
+                      ? tr("规则库正在下载，完成后即可搜索")
                       : sources.some((s) => s.category_count)
-                        ? "没有匹配分类或域名"
-                        : "尚未下载规则库"}
+                        ? tr("没有匹配分类或域名")
+                        : tr("尚未下载规则库")}
                   </Typography>
                   {!settingsOpen && !sources.some((s) => s.category_count) && (
                     <Button
-                      sx={{ mt: 1 }}
+                      size="small"
+                      sx={{ mt: 1, px: 1 }}
+                      aria-controls={settingsID}
                       onClick={() => {
                         setSettingsOverride(true);
                         settingsToggle.current?.focus({ preventScroll: true });
                       }}
                     >
-                      打开规则库设置
+                      {tr("展开规则库设置")}
                     </Button>
                   )}
                 </Box>
@@ -483,7 +489,7 @@ export default function RuleLibrary(p: Props) {
             >
               {content && loading && showProgress && (
                 <LinearProgress
-                  aria-label="正在加载规则原文"
+                  aria-label={tr("正在加载规则原文")}
                   sx={{
                     position: "absolute",
                     insetInline: 0,
@@ -496,12 +502,12 @@ export default function RuleLibrary(p: Props) {
                 <Typography sx={{ fontWeight: 650 }}>
                   {content
                     ? content.name + (content.format === "yaml" ? ".yaml" : "")
-                    : "规则原文"}
+                    : tr("规则原文")}
                 </Typography>
                 {content && (
                   <Typography variant="caption" color="text.secondary">
                     {content.source} · {content.version.slice(0, 8)}
-                    {draft !== (content.raw || "") && " · 有临时草稿"}
+                    {draft !== (content.raw || "") && tr(" · 有临时草稿")}
                   </Typography>
                 )}
               </Box>
@@ -513,34 +519,31 @@ export default function RuleLibrary(p: Props) {
                     startIcon={<ContentCopyRounded />}
                     onClick={() =>
                       void copy(draft)
-                        .then(() => p.notify("规则文本已复制"))
+                        .then(() => p.notify(tr("规则文本已复制")))
                         .catch((e) => p.notify(errorMessage(e)))
                     }
                   >
-                    复制
+                    {tr("复制")}
                   </Button>
                 </Box>
               )}
-              <Tooltip
-                placement="top"
-                title={settingsOpen ? "收起规则库设置" : "展开规则库设置"}
+              <Button
+                size="small"
+                ref={settingsToggle}
+                className="rule-settings-toggle"
+                aria-expanded={settingsOpen}
+                aria-controls={settingsID}
+                onClick={() => setSettingsOverride(!settingsOpen)}
+                endIcon={
+                  settingsOpen ? (
+                    <KeyboardDoubleArrowRightRounded />
+                  ) : (
+                    <SettingsRounded />
+                  )
+                }
               >
-                <IconButton
-                  size="small"
-                  ref={settingsToggle}
-                  className="rule-settings-toggle"
-                  color={settingsOpen ? "primary" : "default"}
-                  aria-label={
-                    settingsOpen ? "收起规则库设置" : "展开规则库设置"
-                  }
-                  aria-expanded={settingsOpen}
-                  aria-controls={settingsID}
-                  onClick={() => setSettingsOverride(!settingsOpen)}
-                >
-                  <KeyboardDoubleArrowRightRounded className="rule-settings-arrow" />
-                  <SettingsRounded className="rule-settings-gear" />
-                </IconButton>
-              </Tooltip>
+                {settingsOpen ? tr("收起规则库设置") : tr("展开规则库设置")}
+              </Button>
             </Box>
             <Box
               className="rule-reader"
@@ -565,11 +568,13 @@ export default function RuleLibrary(p: Props) {
                         setIncoming(undefined);
                       }}
                     >
-                      采用新原文
+                      {tr("采用新原文")}
                     </Button>
                   }
                 >
-                  规则已更新，临时编辑已保留。采用新原文会丢弃当前旧版草稿
+                  {tr(
+                    "规则已更新，临时编辑已保留。采用新原文会丢弃当前旧版草稿",
+                  )}
                 </Alert>
               )}
               {loading && !content ? (
@@ -582,14 +587,14 @@ export default function RuleLibrary(p: Props) {
                   }}
                 >
                   <CircularProgress size={24} />
-                  <Typography>正在读取原文…</Typography>
+                  <Typography>{tr("正在读取原文…")}</Typography>
                 </Stack>
               ) : content ? (
                 <>
                   <NumberedTextEditor
                     key={content.id}
                     editorRef={editor}
-                    label="规则原文编辑区"
+                    label={tr("规则原文编辑区")}
                     value={draft}
                     onChange={updateDraft}
                   />
@@ -598,7 +603,9 @@ export default function RuleLibrary(p: Props) {
                     color="text.secondary"
                     sx={{ px: 1.5 }}
                   >
-                    草稿在本窗口内保留，可切换分类后继续编辑。合并导出使用缓存原文
+                    {tr(
+                      "草稿在本窗口内保留，可切换分类后继续编辑。合并导出使用缓存原文",
+                    )}
                   </Typography>
                   <Stack
                     direction="row"
@@ -619,18 +626,18 @@ export default function RuleLibrary(p: Props) {
                         rel="noreferrer"
                         variant="caption"
                       >
-                        上游原文件
+                        {tr("上游原文件")}
                       </Link>
                     )}
                     <Button size="small" onClick={() => showDetails("license")}>
-                      许可证
+                      {tr("许可证")}
                     </Button>
                     {!!content.warnings?.length && (
                       <Button
                         size="small"
                         onClick={() => showDetails("warnings")}
                       >
-                        {content.warnings.length} 项转换提示
+                        {tr("{0} 项转换提示", content.warnings.length)}
                       </Button>
                     )}
                     {draft !== content.raw ? (
@@ -638,7 +645,7 @@ export default function RuleLibrary(p: Props) {
                         size="small"
                         onClick={() => updateDraft(content.raw || "")}
                       >
-                        恢复原文
+                        {tr("恢复原文")}
                       </Button>
                     ) : null}
                   </Stack>
@@ -653,14 +660,14 @@ export default function RuleLibrary(p: Props) {
                   }}
                 >
                   <Typography color="text.secondary">
-                    选择分类查看完整原文
+                    {tr("选择分类查看完整原文")}
                   </Typography>
                   <Typography
                     variant="caption"
                     color="text.secondary"
                     sx={{ mt: 1 }}
                   >
-                    YAML 中的 IP、进程等规则也会原样保留
+                    {tr("YAML 中的 IP、进程等规则也会原样保留")}
                   </Typography>
                 </Stack>
               )}
@@ -694,10 +701,10 @@ export default function RuleLibrary(p: Props) {
         fullWidth
         maxWidth="xs"
       >
-        <DialogTitle id="clear-library-title">清理规则库</DialogTitle>
+        <DialogTitle id="clear-library-title">{tr("清理规则库")}</DialogTitle>
         <DialogContent dividers>
           <Typography id="clear-library-description" variant="body2">
-            此操作会移除本地已下载的规则和原文。需要时可重新下载
+            {tr("此操作会移除本地已下载的规则和原文。需要时可重新下载")}
           </Typography>
           {clearError && (
             <Alert severity="error" sx={{ mt: 1 }}>
@@ -711,7 +718,7 @@ export default function RuleLibrary(p: Props) {
             disabled={busy}
             onClick={() => setConfirmClear(false)}
           >
-            取消
+            {tr("取消")}
           </Button>
           <Button
             color="error"
@@ -719,7 +726,7 @@ export default function RuleLibrary(p: Props) {
             disabled={busy}
             onClick={() => void clearLibrary()}
           >
-            {clearing ? "正在清理…" : "确认清理"}
+            {clearing ? tr("正在清理…") : tr("确认清理")}
           </Button>
         </DialogActions>
       </Dialog>
@@ -733,7 +740,7 @@ export default function RuleLibrary(p: Props) {
         maxWidth="md"
       >
         <DialogTitle>
-          {details === "license" ? "上游许可证" : "域名规则转换提示"}
+          {details === "license" ? tr("上游许可证") : tr("域名规则转换提示")}
         </DialogTitle>
         <DialogContent dividers>
           <Box
@@ -741,13 +748,13 @@ export default function RuleLibrary(p: Props) {
             sx={{ fontFamily: "var(--font-ui)", fontSize: "0.8125rem" }}
           >
             {details === "license"
-              ? source?.license_text || "请更新来源以获取许可证"
-              : "以下条目不参与规则转换，原文件中仍完整保留\n\n" +
+              ? source?.license_text || tr("请更新来源以获取许可证")
+              : tr("以下条目不参与规则转换，原文件中仍完整保留\n\n") +
                 (content?.warnings?.map(tipText).join("\n") || "")}
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDetailsOpen(false)}>关闭</Button>
+          <Button onClick={() => setDetailsOpen(false)}>{tr("关闭")}</Button>
         </DialogActions>
       </Dialog>
     </Dialog>

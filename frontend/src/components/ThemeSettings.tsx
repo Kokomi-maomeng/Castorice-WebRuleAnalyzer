@@ -1,4 +1,5 @@
-import { useId, useState, type CSSProperties } from "react";
+import { tr } from "../i18n";
+import { useId, type CSSProperties } from "react";
 import {
   CheckRounded,
   ContrastRounded,
@@ -12,9 +13,24 @@ import { themeColors, type ThemeColor } from "../theme/colors";
 import type { Settings } from "../types";
 
 const modes = {
-  light: { label: "浅色", Icon: LightModeOutlined },
-  dark: { label: "深色", Icon: DarkModeOutlined },
-  system: { label: "跟随系统", Icon: DesktopWindowsOutlined },
+  light: {
+    get label() {
+      return tr("浅色");
+    },
+    Icon: LightModeOutlined,
+  },
+  dark: {
+    get label() {
+      return tr("深色");
+    },
+    Icon: DarkModeOutlined,
+  },
+  system: {
+    get label() {
+      return tr("跟随系统");
+    },
+    Icon: DesktopWindowsOutlined,
+  },
 };
 
 export type Appearance = { theme: Settings["theme"]; theme_color: ThemeColor };
@@ -34,30 +50,32 @@ export function ColorDot({ color }: { color: ThemeColor }) {
   );
 }
 
+type Disclosure = { expanded: boolean; onToggle: () => void };
 export default function ThemeSettings({
+  display,
+  colors,
   value,
   onChange,
 }: {
   value: Appearance;
+  display: Disclosure;
+  colors: Disclosure;
   onChange: (value: Appearance) => void;
 }) {
   const id = useId();
-  const [modesOpen, setModesOpen] = useState(true);
-  const [colorsOpen, setColorsOpen] = useState(true);
   const family = themeColors[value.theme_color];
   return (
     <>
       <SettingsSection
-        title="显示模式"
+        title={tr("显示模式")}
         summary={modes[value.theme].label}
         icon={<ContrastRounded />}
-        expanded={modesOpen}
-        onToggle={() => setModesOpen(!modesOpen)}
+        {...display}
       >
         <div
           className="theme-modes"
           role="radiogroup"
-          aria-label="显示模式"
+          aria-label={tr("显示模式")}
           style={
             {
               "--preview-light-color": family.light,
@@ -93,14 +111,17 @@ export default function ThemeSettings({
         </div>
       </SettingsSection>
       <SettingsSection
-        title="主题色彩"
+        title={tr("主题色彩")}
         summary={family.label}
         icon={<PaletteOutlined />}
         trailing={<ColorDot color={value.theme_color} />}
-        expanded={colorsOpen}
-        onToggle={() => setColorsOpen(!colorsOpen)}
+        {...colors}
       >
-        <div className="theme-colors" role="radiogroup" aria-label="主题色彩">
+        <div
+          className="theme-colors"
+          role="radiogroup"
+          aria-label={tr("主题色彩")}
+        >
           {(Object.keys(themeColors) as ThemeColor[]).map((color) => {
             const { label, swatch } = themeColors[color];
             const checked = value.theme_color === color;

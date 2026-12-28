@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -66,7 +67,7 @@ export default function StorageSettings({
     }
     setConfirm(false);
     setBusy(false);
-    notify("数据库空间已回收");
+    notify(tr("数据库空间已回收"));
     try {
       setUsage(await api<StorageUsage>("/storage"));
     } catch {
@@ -78,20 +79,20 @@ export default function StorageSettings({
   return (
     <>
       <div className="settings-defaults">
-        <section className="defaults-group" aria-label="导出">
+        <section className="defaults-group" aria-label={tr("导出")}>
           <header className="defaults-heading">
             <h3>
               <FileDownloadOutlined fontSize="small" />
-              导出
+              {tr("导出")}
             </h3>
             <Typography variant="caption" color="text.secondary">
-              导出前仍可在预览窗口调整格式和策略组
+              {tr("导出前仍可在预览窗口调整格式和策略组")}
             </Typography>
           </header>
           <TextField
             {...cardField}
             select
-            label="默认导出格式"
+            label={tr("默认导出格式")}
             value={settings.export_format}
             onChange={(e) =>
               onChange({
@@ -107,25 +108,25 @@ export default function StorageSettings({
           </TextField>
           <TextField
             {...cardField}
-            label="默认策略组"
+            label={tr("默认策略组")}
             value={settings.policy}
             onChange={(e) => onChange({ policy: e.target.value })}
           />
         </section>
-        <section className="defaults-group" aria-label="日志">
+        <section className="defaults-group" aria-label={tr("日志")}>
           <header className="defaults-heading">
             <h3>
               <ListAltRounded fontSize="small" />
-              日志
+              {tr("日志")}
             </h3>
             <Typography variant="caption" color="text.secondary">
-              设为 0 保留全部，界面显示最近 2000 条
+              {tr("设为 0 保留全部，界面显示最近 2000 条")}
             </Typography>
           </header>
           <TextField
             {...cardField}
             select
-            label="默认显示日志级别"
+            label={tr("默认显示日志级别")}
             value={settings.log_level}
             onChange={(e) => onChange({ log_level: e.target.value })}
           >
@@ -136,7 +137,7 @@ export default function StorageSettings({
             ))}
           </TextField>
           <IntegerCard
-            label="每个新任务保留的日志条数"
+            label={tr("每个新任务保留的日志条数")}
             name="task_event_limit"
             value={limit}
             min={0}
@@ -157,10 +158,14 @@ export default function StorageSettings({
       >
         <Typography variant="body2" color="text.secondary">
           {usage
-            ? `数据库占用 ${mib(usage.bytes)} MiB，可回收页约 ${mib(usage.reclaimable_bytes)} MiB`
+            ? tr(
+                "数据库占用 {0} MiB，可回收页约 {1} MiB",
+                mib(usage.bytes),
+                mib(usage.reclaimable_bytes),
+              )
             : unavailable
-              ? "暂时无法读取数据库占用"
-              : "正在读取数据库占用…"}
+              ? tr("暂时无法读取数据库占用")
+              : tr("正在读取数据库占用…")}
         </Typography>
         <Button
           disabled={!usage || busy}
@@ -169,7 +174,7 @@ export default function StorageSettings({
             setConfirm(true);
           }}
         >
-          回收数据库空间
+          {tr("回收数据库空间")}
         </Button>
       </Stack>
       {window.castoriceDesktop && (
@@ -179,8 +184,14 @@ export default function StorageSettings({
           color="text.secondary"
           sx={{ overflowWrap: "anywhere", mt: 1 }}
         >
-          <div>数据目录：{window.castoriceDesktop.dataDir}</div>
-          <div>导出目录：{window.castoriceDesktop.exportDir}</div>
+          <div>
+            {tr("数据目录：")}
+            {window.castoriceDesktop.dataDir}
+          </div>
+          <div>
+            {tr("导出目录：")}
+            {window.castoriceDesktop.exportDir}
+          </div>
         </Typography>
       )}
       <Dialog
@@ -190,10 +201,14 @@ export default function StorageSettings({
         fullWidth
         maxWidth="xs"
       >
-        <DialogTitle id="storage-compact-title">回收数据库空间</DialogTitle>
+        <DialogTitle id="storage-compact-title">
+          {tr("回收数据库空间")}
+        </DialogTitle>
         <DialogContent dividers>
           <Typography variant="body2">
-            整理会保留现有历史、规则和设置。请等待采集结束并确认磁盘有足够的临时空间
+            {tr(
+              "整理会保留现有历史、规则和设置。请等待采集结束并确认磁盘有足够的临时空间",
+            )}
           </Typography>
           {error && (
             <Alert severity="error" sx={{ mt: 1 }}>
@@ -203,14 +218,14 @@ export default function StorageSettings({
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setConfirm(false)} disabled={busy}>
-            取消
+            {tr("取消")}
           </Button>
           <Button
             variant="contained"
             onClick={() => void compact()}
             disabled={busy}
           >
-            {busy ? "正在整理…" : "确认回收"}
+            {busy ? tr("正在整理…") : tr("确认回收")}
           </Button>
         </DialogActions>
       </Dialog>

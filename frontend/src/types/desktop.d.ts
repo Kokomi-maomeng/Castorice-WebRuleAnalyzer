@@ -1,4 +1,5 @@
 interface CastoriceDesktop {
+  systemLanguage?: string;
   version: string;
   dataDir: string;
   exportDir: string;

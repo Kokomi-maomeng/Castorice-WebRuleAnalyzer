@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useId } from "react";
 import {
   Box,
@@ -30,7 +31,7 @@ export default function ScanSettings({
       <NetworkOptions cards options={scan} onChange={onChange} />
       <Tabs
         selectionFollowsFocus
-        aria-label="设置扫描模式"
+        aria-label={tr("设置扫描模式")}
         value={scan.mode}
         variant="fullWidth"
         onChange={(_, value: ScanOptions["mode"]) =>
@@ -64,15 +65,19 @@ export default function ScanSettings({
           <Typography variant="body2" color="text.secondary">
             {scanModeDescriptions[scan.mode]}
           </Typography>
-          <ContextHelp label="查看扫描配置生效范围">
+          <ContextHelp label={tr("查看扫描配置生效范围")}>
             {scan.mode === "interactive"
-              ? "所有受控标签页共用页数上限，包含起始页和失败或中断的页面。重访只累计次数。先达到页数、总时长或请求上限时结束"
-              : "保存后的配置用于之后启动的扫描。快速和深度模式下，达到静默阈值时可提前结束观察"}
+              ? tr(
+                  "所有受控标签页共用页数上限，包含起始页和失败或中断的页面。重访只累计次数。先达到页数、总时长或请求上限时结束",
+                )
+              : tr(
+                  "保存后的配置用于之后启动的扫描。快速和深度模式下，达到静默阈值时可提前结束观察",
+                )}
           </ContextHelp>
         </Stack>
         {!canShowBrowser && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            自行交互需要服务端图形会话
+            {tr("自行交互需要服务端图形会话")}
           </Typography>
         )}
         <Box className="scan-grid scan-numbers">
@@ -82,17 +87,19 @@ export default function ScanSettings({
           canShowBrowser &&
           !window.castoriceDesktop && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              受控浏览器在运行采集服务的电脑上打开。远程访问此网页时，请在服务端图形会话操作
+              {tr(
+                "受控浏览器在运行采集服务的电脑上打开。远程访问此网页时，请在服务端图形会话操作",
+              )}
             </Typography>
           )}
         {canShowBrowser && scan.mode !== "interactive" && (
           <Stack direction="row" sx={{ alignItems: "center", mt: 1, gap: 0.5 }}>
-            <ContextHelp label="查看显示受控浏览器说明">
-              {controlledBrowserHelp}
+            <ContextHelp label={tr("查看显示受控浏览器说明")}>
+              {controlledBrowserHelp()}
             </ContextHelp>
             <FormControlLabel
               labelPlacement="start"
-              label="显示受控浏览器"
+              label={tr("显示受控浏览器")}
               sx={{ flex: 1, m: 0, justifyContent: "space-between" }}
               control={
                 <Switch

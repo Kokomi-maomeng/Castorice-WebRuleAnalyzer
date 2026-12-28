@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -187,7 +188,7 @@ export default function HistoryDialog(p: Props) {
       setConfirmOpen(false);
       setSelected(new Set());
       p.onDeleted?.(result);
-      p.notify?.(`已删除 ${result.deleted} 条历史`);
+      p.notify?.(tr("已删除 {0} 条历史", result.deleted));
     } catch (e) {
       if (mounted.current) setDeletionError(errorMessage(e));
     } finally {
@@ -211,9 +212,9 @@ export default function HistoryDialog(p: Props) {
           id="history-heading"
           className="dialog-heading history-title"
         >
-          <span id="history-title">扫描历史</span>
+          <span id="history-title">{tr("扫描历史")}</span>
           <IconButton
-            aria-label="关闭历史"
+            aria-label={tr("关闭历史")}
             onClick={p.onClose}
             disabled={busy}
             sx={{ ml: "auto" }}
@@ -229,7 +230,7 @@ export default function HistoryDialog(p: Props) {
           )}
           <div className="history-toolbar">
             <TextField
-              label="搜索历史地址"
+              label={tr("搜索历史地址")}
               value={search}
               onChange={(e) => {
                 const value = e.target.value;
@@ -238,22 +239,21 @@ export default function HistoryDialog(p: Props) {
               }}
             />
             <Button
-              startIcon={<DeleteOutlineRounded />}
-              disabled={!selected.size || busy}
-              onClick={() =>
-                confirmRemoval({ ids: [...selected] }, selected.size)
-              }
-            >
-              删除所选 ({selected.size})
-            </Button>
-            <Button
               color="error"
-              disabled={!history.finished_count || busy}
+              startIcon={<DeleteOutlineRounded />}
+              disabled={busy || !(selected.size || history.finished_count)}
               onClick={() =>
-                confirmRemoval({ all_finished: true }, history.finished_count)
+                selected.size
+                  ? confirmRemoval({ ids: [...selected] }, selected.size)
+                  : confirmRemoval(
+                      { all_finished: true },
+                      history.finished_count,
+                    )
               }
             >
-              清空已结束历史
+              {selected.size
+                ? tr("删除所选({0})", selected.size)
+                : tr("删除所有记录")}
             </Button>
           </div>
           <div className="history-list-body">
@@ -265,7 +265,7 @@ export default function HistoryDialog(p: Props) {
               className="history-content scroll-region"
               role="region"
               tabIndex={0}
-              aria-label="历史列表"
+              aria-label={tr("历史列表")}
               aria-busy={loading}
               onKeyDown={(event) => {
                 moveListFocus(event, [
@@ -301,7 +301,7 @@ export default function HistoryDialog(p: Props) {
                         disabled={!selectable}
                         checked={selected.has(t.id)}
                         slotProps={{
-                          input: { "aria-label": `选择历史 ${host}` },
+                          input: { "aria-label": tr("选择历史 {0}", host) },
                         }}
                         onClick={(event) => {
                           if (selectable) {
@@ -314,7 +314,7 @@ export default function HistoryDialog(p: Props) {
                       />
                       <ButtonBase
                         className="history-open"
-                        aria-label={`打开历史 ${host}`}
+                        aria-label={tr("打开历史 {0}", host)}
                         aria-describedby={`history-details-${t.id}`}
                         disabled={busy || p.open === false}
                         sx={{ "&:hover": { backgroundColor: "action.hover" } }}
@@ -340,7 +340,7 @@ export default function HistoryDialog(p: Props) {
                             component="span"
                             label={
                               t.status === "running" && t.recording_paused
-                                ? "记录已暂停"
+                                ? tr("记录已暂停")
                                 : statusNames[t.status] || t.status
                             }
                             color={completed ? "primary" : "default"}
@@ -355,16 +355,21 @@ export default function HistoryDialog(p: Props) {
                             {date(t.started_at)}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
-                            {`${modeNames[t.options.mode]} · ${t.domain_count} 个域名 · ${t.request_count} 条请求`}
+                            {tr(
+                              "{0} · {1} 个域名 · {2} 条请求",
+                              modeNames[t.options.mode],
+                              t.domain_count,
+                              t.request_count,
+                            )}
                             {t.summary?.timed_out
-                              ? ` · ${t.summary.timed_out} 条超时`
+                              ? tr(" · {0} 条超时", t.summary.timed_out)
                               : ""}
                           </Typography>
                         </span>
                       </ButtonBase>
                       <IconButton
                         className="history-delete history-row-action"
-                        aria-label={`删除历史 ${host}`}
+                        aria-label={tr("删除历史 {0}", host)}
                         disabled={!selectable}
                         onClick={() => confirmRemoval({ ids: [t.id] }, 1)}
                       >
@@ -375,7 +380,7 @@ export default function HistoryDialog(p: Props) {
                 })}
                 {result && !history.items.length && (
                   <Typography color="text.secondary" className="history-empty">
-                    {result.query ? "没有匹配的历史" : "还没有扫描历史"}
+                    {result.query ? tr("没有匹配的历史") : tr("还没有扫描历史")}
                   </Typography>
                 )}
               </div>
@@ -388,18 +393,22 @@ export default function HistoryDialog(p: Props) {
             color="text.secondary"
             aria-live="polite"
           >
-            共 {history.total} 条匹配 · {history.finished_count} 条已结束
+            {tr(
+              "共 {0} 条匹配 · {1} 条已结束",
+              history.total,
+              history.finished_count,
+            )}
           </Typography>
           <TablePagination
             component="div"
             getItemAriaLabel={(type) =>
               type === "previous"
-                ? "上一页历史"
+                ? tr("上一页历史")
                 : type === "next"
-                  ? "下一页历史"
+                  ? tr("下一页历史")
                   : type === "first"
-                    ? "首页历史"
-                    : "末页历史"
+                    ? tr("首页历史")
+                    : tr("末页历史")
             }
             count={history.total}
             page={result?.page ?? 0}
@@ -418,17 +427,22 @@ export default function HistoryDialog(p: Props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle>确认删除历史</DialogTitle>
+        <DialogTitle>{tr("确认删除历史")}</DialogTitle>
         <DialogContent>
           <Typography>
-            将永久删除
-            {deletion && "all_finished" in deletion.request
-              ? "全部已结束的 "
-              : "所选的 "}
-            {deletion?.count} 条扫描记录及关联请求、域名和日志
+            {deletion &&
+              ("all_finished" in deletion.request
+                ? tr(
+                    "将永久删除全部已结束的 {0} 条扫描记录及关联请求、域名和日志",
+                    deletion.count,
+                  )
+                : tr(
+                    "将永久删除所选的 {0} 条扫描记录及关联请求、域名和日志",
+                    deletion.count,
+                  ))}
           </Typography>
           <Typography color="text.secondary" sx={{ mt: 1 }}>
-            正在运行的任务、规则缓存、设置及已导出文件保留
+            {tr("正在运行的任务、规则缓存、设置及已导出文件保留")}
           </Typography>
           {deletionError && (
             <Alert severity="error" sx={{ mt: 1 }}>
@@ -438,7 +452,7 @@ export default function HistoryDialog(p: Props) {
         </DialogContent>
         <DialogActions>
           <Button disabled={busy} onClick={() => setConfirmOpen(false)}>
-            取消
+            {tr("取消")}
           </Button>
           <Button
             color="error"
@@ -446,7 +460,7 @@ export default function HistoryDialog(p: Props) {
             disabled={busy}
             onClick={() => void remove()}
           >
-            {busy ? "正在删除…" : "确认删除"}
+            {busy ? tr("正在删除…") : tr("确认删除")}
           </Button>
         </DialogActions>
       </Dialog>

@@ -56,6 +56,69 @@ func request(t *testing.T, s *Server, method, path, body string, token bool) *ht
 	}
 	return resp
 }
+func TestScanModePreference(t *testing.T) {
+	s, _ := testAPI(t)
+	want := model.DefaultSettings()
+	check := func(mode string) {
+		t.Helper()
+		want.Scan.Mode = mode
+		if got, err := s.Store.Settings(); err != nil || got != want {
+			t.Fatalf("got %+v (%v), want %+v", got, err, want)
+		}
+	}
+	put := func(body string, token bool, status int) {
+		t.Helper()
+		resp := request(t, s, "PUT", "/api/settings/scan-mode", body, token)
+		defer resp.Body.Close()
+		if resp.StatusCode != status {
+			t.Fatalf("%s: got %d, want %d", body, resp.StatusCode, status)
+		}
+	}
+	check("quick")
+	put(`{"mode":"explore"}`, true, 200)
+	check("explore")
+	want.ThemeColor, want.Scan.MaxSeconds, want.Scan.Visible = "teal", 45, true
+	if err := s.Store.SaveSettings(want); err != nil {
+		t.Fatal(err)
+	}
+	put(`{"mode":"interactive"}`, true, 200)
+	check("interactive")
+	put(`{"mode":"quick"}`, false, 403)
+	put(`{"mode":"other"}`, true, 400)
+	put(`{}`, true, 400)
+	put(`{"mode":"quick","visible":false}`, true, 400)
+	check("interactive")
+	put(`{"mode":"quick"}`, true, 200)
+	check("quick")
+}
+
+func TestSettingsLanguage(t *testing.T) {
+	s, _ := testAPI(t)
+	if _, err := s.Store.DB.Exec(`INSERT INTO kv VALUES('settings','{"theme":"dark","policy":"OLD"}')`); err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.Store.Settings()
+	if err != nil || old.Language != "system" {
+		t.Fatal(old, err)
+	}
+	put := func(body string, status int, want string) {
+		t.Helper()
+		resp := request(t, s, "PUT", "/api/settings", body, true)
+		defer resp.Body.Close()
+		saved, err := s.Store.Settings()
+		if err != nil || resp.StatusCode != status || saved.Language != want || saved.Policy != "OLD" {
+			t.Fatal(resp.StatusCode, saved, err)
+		}
+	}
+	b, _ := json.Marshal(old)
+	for _, lang := range []string{"en", "zh-CN", "system"} {
+		body := strings.Replace(string(b), `"language":"system"`, `"language":"`+lang+`"`, 1)
+		put(body, 200, lang)
+		put(strings.Replace(string(b), `"language":"system",`, "", 1), 200, lang)
+		put(strings.Replace(string(b), `"language":"system"`, `"language":"invalid"`, 1), 400, lang)
+	}
+}
+
 func TestSettingsThemeColor(t *testing.T) {
 	s, _ := testAPI(t)
 	// A database and a client from before theme_color must both keep working.

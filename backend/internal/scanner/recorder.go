@@ -35,11 +35,15 @@ type scanTab struct {
 	pageURL       observedPage
 	pageRoute     observedPage
 	pendingRoutes []routeVisits
+	iconTarget    string
+	readIcon      iconReader
+	pendingIcons  map[network.RequestID]iconCandidate
 	pageResult    string
 }
 
 type runtimeTask struct {
 	rootTab           scanTab
+	live              *liveIcons
 	navigation        autoNavigation
 	currentTab        *scanTab
 	mainDocumentHost  string
@@ -60,6 +64,7 @@ type runtimeTask struct {
 	pageLimitReached  chan struct{}
 	pageVersion       uint64
 	pagesByKey        map[[sha256.Size]byte]int
+	pageDestinations  map[int]string
 	pageFailureFor    func(string) *model.Diagnostic
 	recordingFinished bool
 	statusUntilSaved  string
@@ -76,7 +81,8 @@ func newRuntime(task model.ScanTask) *runtimeTask {
 		starts:        map[string]float64{},
 		dirtyRequests: map[string]bool{}, dirtyDomains: map[string]bool{},
 		lastRequest: time.Now(), done: make(chan struct{}),
-		pagesByKey: make(map[[sha256.Size]byte]int), pageLimitReached: make(chan struct{}),
+		pagesByKey: make(map[[sha256.Size]byte]int), pageDestinations: make(map[int]string),
+		pageLimitReached: make(chan struct{}),
 	}
 }
 
@@ -110,6 +116,7 @@ func (r *runtimeTask) snapshot() model.ScanTask {
 	defer r.mu.Unlock()
 	r.task.Summary = r.summaryLocked()
 	task := cloneTask(r.task)
+	r.live.apply(&task, r.pageDestinations)
 	if r.statusUntilSaved != "" {
 		task.Status = r.statusUntilSaved
 		task.EndReason = ""
@@ -272,6 +279,7 @@ func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 	if r.task.Options.Mode == "interactive" && !r.pageLimit {
 		r.onInteractiveEvent(tab, ev)
 	}
+	r.observeIcon(tab, ev)
 	switch e := ev.(type) {
 	case *network.EventRequestWillBeSent:
 		if r.task.Options.Mode != "interactive" && e.Type == network.ResourceTypeDocument && e.FrameID == tab.mainFrame {

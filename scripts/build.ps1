@@ -44,6 +44,12 @@ Set-Content -LiteralPath (Join-Path $packageDir 'README.md') -Encoding utf8 -Val
 
 请先解压到可写目录，再双击 Castorice-WebRuleAnalyzer.exe。需要 Windows x64、Edge WebView2 Runtime 和已安装的 Chrome、Edge 或 Chromium。
 
+软件默认跟随系统语言。打开「软件设置 → 语言」，选择「简体中文」或 English，点击「保存设置」即可保留选择。
+
+Extract the folder to a writable location and run Castorice-WebRuleAnalyzer.exe. You need Windows x64, the Edge WebView2 Runtime and an installed copy of Chrome, Edge or Chromium.
+
+The app follows the Windows display language by default. Chinese systems use Simplified Chinese. All other systems use English. Open Settings → Language, choose a language and select Save settings. On a Chinese interface, open 软件设置 → 语言, choose English and select Save settings.
+
 [用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md) · [构建信息](BUILD-INFO.json) · [校验值](SHA256SUMS.txt)
 "@
 & (Join-Path $PSScriptRoot 'copy-release-docs.ps1') -PackageDirectory $packageDir

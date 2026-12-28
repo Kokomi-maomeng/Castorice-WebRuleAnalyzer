@@ -1,3 +1,4 @@
+import { tr, type Language } from "../i18n";
 import { Tooltip } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -18,6 +19,8 @@ import {
   CloseRounded,
   DeleteOutlineRounded,
   GitHub,
+  BalanceRounded,
+  TranslateRounded,
   OpenInNewRounded,
   PaletteOutlined,
   StorageRounded,
@@ -31,6 +34,7 @@ import { errorMessage, modeNames, tipText } from "../utils/format";
 import { resolveColor } from "../theme/colors";
 import { invalidScanField } from "./ScanNumberFields";
 import ScanSettings from "./ScanSettings";
+import SegmentedControl from "./SegmentedControl";
 import SettingsSection from "./SettingsSection";
 import StorageSettings, {
   exportFormats,
@@ -43,7 +47,15 @@ import ThemeSettings, {
 } from "./ThemeSettings";
 import "../styles/settings.css";
 
+export type SettingsPanels = Partial<
+  Record<
+    "language" | "scan" | "browser" | "theme" | "modes" | "colors" | "data",
+    boolean
+  >
+>;
 interface Props {
+  expanded: SettingsPanels;
+  onExpand: (panels: SettingsPanels) => void;
   open?: boolean;
   onExited?: () => void;
   canShowBrowser: boolean;
@@ -51,22 +63,18 @@ interface Props {
   settings: Settings;
   selectedMode: ScanOptions["mode"];
   onPreview: (appearance: Appearance) => void;
-  onSave: (v: Settings) => void;
+  onLanguagePreview: (choice: Language) => void;
+  onSave: (v: Settings) => Promise<void>;
   onClose: () => void;
   notify: (s: string) => void;
 }
 export default function SettingsDialog(p: Props) {
   const content = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState({
-    scan: false,
-    browser: false,
-    theme: false,
-    data: false,
-  });
-  function section(key: keyof typeof expanded) {
+  const { expanded, onExpand } = p;
+  function section(key: keyof SettingsPanels) {
     return {
-      expanded: expanded[key],
-      onToggle: () => setExpanded((old) => ({ ...old, [key]: !old[key] })),
+      expanded: !!expanded[key],
+      onToggle: () => onExpand({ ...expanded, [key]: !expanded[key] }),
     };
   }
   const [draft, setDraft] = useState<Settings>(() => ({
@@ -74,6 +82,11 @@ export default function SettingsDialog(p: Props) {
     theme_color: resolveColor(p.settings.theme_color),
     scan: { ...p.settings.scan, mode: p.selectedMode },
   }));
+  const languages = {
+    system: tr("跟随系统"),
+    "zh-CN": "简体中文",
+    en: "English",
+  };
   const appearance = {
     theme: draft.theme,
     theme_color: resolveColor(draft.theme_color),
@@ -100,7 +113,7 @@ export default function SettingsDialog(p: Props) {
     setError("");
   }
   function invalidSection(section: "scan" | "data", message: string) {
-    setExpanded((old) => ({ ...old, [section]: true }));
+    onExpand({ ...expanded, [section]: true });
     setError(message);
     requestAnimationFrame(() => {
       content.current
@@ -111,19 +124,18 @@ export default function SettingsDialog(p: Props) {
   async function save() {
     const invalid = invalidScanField(draft.scan);
     if (invalid) {
-      invalidSection("scan", `请修正「${invalid}」`);
+      invalidSection("scan", tr("请修正「{0}」", invalid));
       return;
     }
     if (!validLogLimit(draft.task_event_limit ?? 2000)) {
-      invalidSection("data", "请将每个新任务的日志保留量设为 0–100000 条");
+      invalidSection("data", tr("请将每个新任务的日志保留量设为 0–100000 条"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const value = await api<Settings>("/settings", "PUT", draft);
-      p.onSave(value);
-      p.notify("设置已保存");
+      await p.onSave(draft);
+      p.notify(tr("设置已保存"));
       p.onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -136,7 +148,7 @@ export default function SettingsDialog(p: Props) {
     setError("");
     try {
       await api("/browser/sessions", "DELETE");
-      p.notify("残留浏览器会话已清理");
+      p.notify(tr("残留浏览器会话已清理"));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -155,10 +167,10 @@ export default function SettingsDialog(p: Props) {
     >
       <DialogTitle id="software-settings-heading" className="dialog-heading">
         <Box component="span" id="software-settings-title">
-          软件设置
+          {tr("软件设置")}
         </Box>
         <IconButton
-          aria-label="关闭设置"
+          aria-label={tr("关闭设置")}
           disabled={busy}
           onClick={p.onClose}
           sx={{ ml: "auto", flexShrink: 0 }}
@@ -171,13 +183,34 @@ export default function SettingsDialog(p: Props) {
         inert={busy}
         tabIndex={0}
         className="settings-content scroll-region"
-        aria-label="软件设置内容"
+        aria-label={tr("软件设置内容")}
       >
         <SettingsSection
+          {...section("language")}
+          title={tr("语言")}
+          icon={<TranslateRounded />}
+          summary={languages[draft.language ?? "system"]}
+        >
+          <SegmentedControl<Language>
+            className="language-options"
+            label={tr("选择语言")}
+            value={draft.language ?? "system"}
+            options={(Object.keys(languages) as Language[]).map((value) => ({
+              value,
+              label: languages[value],
+            }))}
+            disabled={busy}
+            onChange={(language) => {
+              update({ language });
+              p.onLanguagePreview(language);
+            }}
+          />
+        </SettingsSection>
+        <SettingsSection
           {...section("scan")}
-          title="扫描配置"
+          title={tr("扫描配置")}
           icon={<TuneRounded />}
-          summary={`${modeNames[draft.scan.mode]} · ${Number.isFinite(draft.scan.max_seconds) ? draft.scan.max_seconds + " 秒上限" : "请填写总时长"}`}
+          summary={`${modeNames[draft.scan.mode]} · ${Number.isFinite(draft.scan.max_seconds) ? draft.scan.max_seconds + tr(" 秒上限") : tr("请填写总时长")}`}
         >
           <ScanSettings
             scan={draft.scan}
@@ -187,19 +220,19 @@ export default function SettingsDialog(p: Props) {
         </SettingsSection>
         <SettingsSection
           {...section("browser")}
-          title="浏览器与会话"
+          title={tr("浏览器与会话")}
           icon={<WebAssetRounded />}
           summary={
             p.browserManaged
-              ? "服务端指定"
-              : (selectedBrowser?.name ?? "自动选择")
+              ? tr("服务端指定")
+              : (selectedBrowser?.name ?? tr("自动选择"))
           }
         >
           <div className="browser-controls">
             <TextField
               select
               fullWidth
-              label="采集浏览器"
+              label={tr("采集浏览器")}
               value={selectedBrowser?.path ?? "auto"}
               onChange={(e) =>
                 update({
@@ -213,14 +246,14 @@ export default function SettingsDialog(p: Props) {
               disabled={p.browserManaged}
               helperText={
                 p.browserManaged
-                  ? "采集浏览器由服务管理员指定"
+                  ? tr("采集浏览器由服务管理员指定")
                   : browsers?.length !== 0
                     ? undefined
-                    : "未检测到浏览器，请安装 Chrome、Edge 或 Chromium"
+                    : tr("未检测到浏览器，请安装 Chrome、Edge 或 Chromium")
               }
             >
               <MenuItem value="auto">
-                {p.browserManaged ? "服务端指定" : "自动选择"}
+                {p.browserManaged ? tr("服务端指定") : tr("自动选择")}
               </MenuItem>
               {browsers?.map((b) => (
                 <MenuItem key={b.path} value={b.path}>
@@ -228,22 +261,22 @@ export default function SettingsDialog(p: Props) {
                 </MenuItem>
               ))}
             </TextField>
-            <Tooltip describeChild title={busy ? "" : "清理残留会话"}>
+            <Tooltip describeChild title={busy ? "" : tr("清理残留会话")}>
               <Button
                 variant="outlined"
-                aria-label="清理残留会话"
+                aria-label={tr("清理残留会话")}
                 disabled={busy}
                 startIcon={<DeleteOutlineRounded />}
                 onClick={() => void clearSessions()}
               >
-                清理残留会话
+                {tr("清理残留会话")}
               </Button>
             </Tooltip>
           </div>
         </SettingsSection>
         <SettingsSection
           {...section("theme")}
-          title="主题风格"
+          title={tr("主题风格")}
           nested
           summary={appearanceName(appearance)}
           icon={<PaletteOutlined />}
@@ -252,6 +285,8 @@ export default function SettingsDialog(p: Props) {
           }
         >
           <ThemeSettings
+            display={section("modes")}
+            colors={section("colors")}
             value={appearance}
             onChange={(next) => {
               update(next);
@@ -261,7 +296,7 @@ export default function SettingsDialog(p: Props) {
         </SettingsSection>
         <SettingsSection
           {...section("data")}
-          title="数据与日志"
+          title={tr("数据与日志")}
           icon={<StorageRounded />}
           summary={`${draft.log_level} · ${exportFormats[draft.export_format]}`}
         >
@@ -281,32 +316,46 @@ export default function SettingsDialog(p: Props) {
           {tipText(error)}
         </Alert>
       )}
-      <DialogActions>
+      <DialogActions disableSpacing>
         <div className="settings-version">
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" className="settings-identity">
             <span>Castorice-WebRuleAnalyzer </span>
             {APP_VERSION}
           </Typography>
-          <Tooltip describeChild title="在新窗口打开 GitHub 项目">
+          <Tooltip describeChild title={tr("在新窗口打开 GitHub 项目")}>
             <Link
               href="https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="GitHub 项目"
-              underline="hover"
+              aria-label={tr("GitHub 项目")}
+              underline="none"
               variant="body2"
             >
               <GitHub fontSize="small" />
-              <span>GitHub 项目</span>
+              <span>{tr("GitHub 项目")}</span>
+              <OpenInNewRounded sx={{ fontSize: 15 }} />
+            </Link>
+          </Tooltip>
+          <Tooltip describeChild title={tr("查看 MIT 许可证说明")}>
+            <Link
+              href="https://opensource.org/license/mit"
+              target="_blank"
+              rel="noopener noreferrer"
+              underline="none"
+              aria-label={tr("MIT 许可证")}
+              variant="body2"
+            >
+              <BalanceRounded fontSize="small" />
+              <span>{tr("MIT 许可证")}</span>
               <OpenInNewRounded sx={{ fontSize: 15 }} />
             </Link>
           </Tooltip>
         </div>
         <Button disabled={busy} onClick={p.onClose}>
-          取消
+          {tr("取消")}
         </Button>
         <Button variant="contained" disabled={busy} onClick={() => void save()}>
-          保存设置
+          {tr("保存设置")}
         </Button>
       </DialogActions>
     </Dialog>
