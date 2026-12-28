@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import {
   useDeferredValue,
   useEffect,
@@ -33,11 +34,22 @@ import {
 import type { DomainRecord, ScanTask } from "../types";
 import { copy } from "../services/api";
 import useRangeSelection from "../hooks/useRangeSelection";
-import { isExportable, time } from "../utils/format";
+import { date, isExportable, time } from "../utils/format";
 import { moveListFocus, selectAllInList } from "../utils/selection";
+import WorkspaceEmpty from "./WorkspaceEmpty";
 import "../styles/domains.css";
 
-const sortLabels = { name: "字母顺序", count: "请求次数", time: "发现时间" };
+const sortLabels = {
+  get name() {
+    return tr("字母顺序");
+  },
+  get count() {
+    return tr("请求次数");
+  },
+  get time() {
+    return tr("发现时间");
+  },
+};
 type Sort = keyof typeof sortLabels;
 const directions = ["default", "ascending", "descending"] as const;
 
@@ -139,14 +151,14 @@ export default function DomainPanel(p: Props) {
         className="domain-heading panel-heading"
         data-search-open={searchOpen}
       >
-        <Typography variant="h6">观察到的域名</Typography>
+        <Typography variant="h6">{tr("观察到的域名")}</Typography>
         <Box className="domain-search" data-open={searchOpen}>
           <Box className="domain-search-field" aria-hidden={!searchOpen}>
             <TextField
               id="domain-search"
               inputRef={searchInput}
               size="small"
-              placeholder="搜索域名"
+              placeholder={tr("搜索域名")}
               value={query}
               disabled={!searchOpen}
               onChange={(e) => {
@@ -160,12 +172,12 @@ export default function DomainPanel(p: Props) {
                 }
               }}
               fullWidth
-              slotProps={{ htmlInput: { "aria-label": "搜索域名" } }}
+              slotProps={{ htmlInput: { "aria-label": tr("搜索域名") } }}
             />
           </Box>
           <IconButton
             ref={searchButton}
-            aria-label={searchOpen ? "关闭域名搜索" : "搜索域名"}
+            aria-label={searchOpen ? tr("关闭域名搜索") : tr("搜索域名")}
             aria-expanded={searchOpen}
             aria-controls="domain-search"
             onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
@@ -185,7 +197,7 @@ export default function DomainPanel(p: Props) {
           onChange={() => p.onSelect(selectableInView, !allSelected)}
           slotProps={{
             input: {
-              "aria-label": filter ? "全选当前筛选域名" : "全选域名",
+              "aria-label": filter ? tr("全选当前筛选域名") : tr("全选域名"),
               "aria-checked":
                 visibleSelected > 0 && !allSelected ? "mixed" : allSelected,
             },
@@ -202,7 +214,7 @@ export default function DomainPanel(p: Props) {
               setLimit(100);
             }}
             slotProps={{
-              select: { SelectDisplayProps: { "aria-label": "域名排序" } },
+              select: { SelectDisplayProps: { "aria-label": tr("域名排序") } },
             }}
           >
             {Object.entries(sortLabels).map(([value, label]) => (
@@ -213,11 +225,14 @@ export default function DomainPanel(p: Props) {
           </TextField>
           <Tooltip
             describeChild
-            title={`排序方向：${["默认", "升序", "降序"][directionIndex]}`}
+            title={tr(
+              "排序方向：{0}",
+              [tr("默认"), tr("升序"), tr("降序")][directionIndex],
+            )}
           >
             <IconButton
               className="domain-direction domain-row-action"
-              aria-label="切换域名排序方向"
+              aria-label={tr("切换域名排序方向")}
               data-direction={direction}
               onClick={() => {
                 setDirectionIndex((index) => (index + 1) % directions.length);
@@ -228,7 +243,7 @@ export default function DomainPanel(p: Props) {
               <ArrowUpwardRounded className="domain-direction-arrow" />
             </IconButton>
           </Tooltip>
-          <Tooltip describeChild title="已选域名 / 扫描域名">
+          <Tooltip describeChild title={tr("已选域名 / 扫描域名")}>
             <Typography
               className="domain-count"
               variant="caption"
@@ -246,14 +261,15 @@ export default function DomainPanel(p: Props) {
           variant="caption"
           color="text.secondary"
         >
-          筛选中已选 {visibleSelected} / {selectableInView.length}
+          {tr("筛选中已选 ")}
+          {visibleSelected} / {selectableInView.length}
         </Typography>
       )}
       <Divider />
       <Box
         className="domain-results scroll-region"
         role="region"
-        aria-label="观察到的域名列表"
+        aria-label={tr("观察到的域名列表")}
         onKeyDown={(event) =>
           moveListFocus(event, [
             ".domain-request",
@@ -264,27 +280,9 @@ export default function DomainPanel(p: Props) {
         tabIndex={0}
       >
         {list.length === 0 ? (
-          <Stack
-            sx={{
-              height: "100%",
-              minHeight: 90,
-              px: 2,
-              color: "text.secondary",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Box
-              sx={{ p: 2, borderRadius: "50%", bgcolor: "action.hover", mb: 2 }}
-            >
-              <TravelExploreRounded
-                sx={{ fontSize: 35, color: "primary.main" }}
-              />
-            </Box>
-            <Typography sx={{ fontWeight: 600 }}>
-              {filter ? "没有匹配的域名" : "等待首次发现"}
-            </Typography>
-          </Stack>
+          <WorkspaceEmpty icon={<TravelExploreRounded />}>
+            {filter ? tr("没有匹配的域名") : tr("等待首次发现")}
+          </WorkspaceEmpty>
         ) : (
           list.slice(0, limit).map((d) => {
             const exportable = isExportable(d);
@@ -327,7 +325,13 @@ export default function DomainPanel(p: Props) {
                       sx={{ gap: 0.7, alignItems: "center", flexWrap: "wrap" }}
                     >
                       <Typography variant="caption" color="text.secondary">
-                        {d.request_count} 次 · {time(d.first_seen)}
+                        {tr("{0} 次 · ", d.request_count)}
+                        <time
+                          dateTime={d.first_seen}
+                          title={date(d.first_seen)}
+                        >
+                          {time(d.first_seen)}
+                        </time>
                       </Typography>
                       {d.kind !== "domain" && (
                         <Chip
@@ -340,7 +344,7 @@ export default function DomainPanel(p: Props) {
                         <Chip
                           component="span"
                           size="small"
-                          label="非完整域名，无法导出"
+                          label={tr("非完整域名，无法导出")}
                         />
                       )}
                     </Stack>
@@ -363,17 +367,17 @@ export default function DomainPanel(p: Props) {
                       );
                     }}
                     slotProps={{
-                      input: { "aria-label": `选择 ${d.hostname}` },
+                      input: { "aria-label": tr("选择 {0}", d.hostname) },
                     }}
                   />
                 </Box>
-                <Tooltip title="复制域名">
+                <Tooltip title={tr("复制域名")}>
                   <IconButton
                     className="domain-copy domain-row-action"
-                    aria-label={`复制 ${d.hostname}`}
+                    aria-label={tr("复制 {0}", d.hostname)}
                     onClick={() =>
                       void copy(d.hostname)
-                        .then(() => p.notify("域名已复制"))
+                        .then(() => p.notify(tr("域名已复制")))
                         .catch((e) => p.notify(String(e)))
                     }
                   >
@@ -386,7 +390,7 @@ export default function DomainPanel(p: Props) {
         )}
         {list.length > limit && (
           <Button fullWidth onClick={() => setLimit((l) => l + 100)}>
-            继续显示（剩余 {list.length - limit} 条）
+            {tr("继续显示（剩余 {0} 条）", list.length - limit)}
           </Button>
         )}
       </Box>
@@ -399,7 +403,7 @@ export default function DomainPanel(p: Props) {
           disabled={!selectedCount || p.syncingResults}
           onClick={p.onExport}
         >
-          预览与导出规则
+          {tr("预览与导出规则")}
         </Button>
       </Box>
     </Paper>

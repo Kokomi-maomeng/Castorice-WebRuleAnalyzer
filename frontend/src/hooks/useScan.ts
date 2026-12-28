@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, APIError } from "../services/api";
 import type {
@@ -44,7 +45,12 @@ export function useScan(id: string, filter: RequestFilter) {
     const { signal } = controller;
     const get = <T>(path: string) => api<T>(path, "GET", undefined, { signal });
     const endpoint = `/scans/${id}`;
-    const stream = new EventSource(`/api${endpoint}/events`);
+    // Finished history already carries its final status. Fetch its data without
+    // subscribing to live updates or showing a live scan's final sync notice.
+    const finishedOnOpen = task?.id === id && !active(task);
+    const stream = finishedOnOpen
+      ? undefined
+      : new EventSource(`/api${endpoint}/events`);
     let cursor = 0;
     let terminal = false;
     let settled = false;
@@ -60,7 +66,7 @@ export function useScan(id: string, filter: RequestFilter) {
     function closeStream() {
       if (!closed) {
         closed = true;
-        stream.close();
+        stream?.close();
       }
     }
 
@@ -121,7 +127,7 @@ export function useScan(id: string, filter: RequestFilter) {
       lastStatusAt = Date.now();
       terminal = !active(t);
       setTask(t);
-      setSyncingResults(terminal);
+      setSyncingResults(terminal && !finishedOnOpen);
       requestRefresh();
     }
 
@@ -146,13 +152,15 @@ export function useScan(id: string, filter: RequestFilter) {
       }
     }
 
-    stream.addEventListener("update", (event) => {
-      update(JSON.parse((event as MessageEvent).data) as ScanTask);
-    });
-    stream.onerror = () => {
-      if (!signal.aborted && !terminal)
-        setConnection("实时连接中断，正在自动重连并补取任务状态");
-    };
+    if (stream) {
+      stream.addEventListener("update", (event) => {
+        update(JSON.parse((event as MessageEvent).data) as ScanTask);
+      });
+      stream.onerror = () => {
+        if (!signal.aborted && !terminal)
+          setConnection(tr("实时连接中断，正在自动重连并补取任务状态"));
+      };
+    }
     void loadStatus();
     filterChanged.current = () => {
       if (fetchedQuery && latestQuery.current !== fetchedQuery)
@@ -160,7 +168,7 @@ export function useScan(id: string, filter: RequestFilter) {
     };
     const fallback = setInterval(() => {
       if (
-        stream.readyState !== EventSource.OPEN ||
+        stream?.readyState !== EventSource.OPEN ||
         Date.now() - lastStatusAt >= 5000
       )
         void loadStatus();

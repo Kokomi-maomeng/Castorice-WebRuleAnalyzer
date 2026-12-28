@@ -173,6 +173,9 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 	}
 	result.FinalRules = len(final)
 	provenance := []string{"Castorice-WebRuleAnalyzer " + model.Version + " · 规则来源与许可证", "观察数据来自扫描任务 " + job.TaskID + "；有限扫描不代表完整覆盖。"}
+	if job.Language == "en" {
+		provenance = []string{"Castorice-WebRuleAnalyzer " + model.Version + " · Rule sources and licenses", "Observed data from scan " + job.TaskID + ". A limited scan cannot establish complete coverage."}
+	}
 	seenOrigins := map[string]bool{}
 	for _, r := range final {
 		for _, o := range r.Origins {
@@ -279,13 +282,20 @@ func Serialize(entries []model.RuleEntry, job model.ExportJob) (string, string, 
 		return "", "", "", err
 	}
 	attribution := []string{"# Castorice-WebRuleAnalyzer " + model.Version + " · 浏览器观察结果，覆盖有限"}
+	if job.Language == "en" {
+		attribution[0] = "# Castorice-WebRuleAnalyzer " + model.Version + " · Browser observations with limited coverage"
+	}
 	origins := map[string]bool{}
 	for _, r := range entries {
 		for _, o := range r.Origins {
 			if o.Source == "observed" {
 				continue
 			}
-			line := fmt.Sprintf("# 来源 %s / %s @ %s · %s", o.Source, o.Category, o.Version, o.License)
+			sourceLabel := "# 来源 "
+			if job.Language == "en" {
+				sourceLabel = "# Source "
+			}
+			line := sourceLabel + fmt.Sprintf("%s / %s @ %s · %s", o.Source, o.Category, o.Version, o.License)
 			if !origins[line] {
 				origins[line] = true
 				attribution = append(attribution, line)

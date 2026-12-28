@@ -174,9 +174,12 @@ func TestInteractiveNewTabsInBrowser(t *testing.T) {
 			fmt.Fprintf(w, `<title>Start</title>
  <a id="new" target="_blank" rel="noopener" href="http://assets.scan.test%s/first">First</a>
  <button id="open" onclick="window.open('http://api.scan.test%s/second')">Second</button>`, port, port)
+		case "/badge.svg":
+			w.Header().Set("Content-Type", "image/svg+xml")
+			fmt.Fprint(w, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="blue"/></svg>`)
 		case "/first", "/second":
 			hits.Add(1)
-			fmt.Fprintf(w, `<title>%s</title><script>fetch('/early')</script><a id="next" href="/next">Next</a>`, r.URL.Path)
+			fmt.Fprintf(w, `<title>%s</title><link rel="icon" href="/badge.svg"><script>fetch('/early')</script><a id="next" href="/next">Next</a>`, r.URL.Path)
 		case "/next":
 			fmt.Fprint(w, "<title>Next page</title>")
 		case "/early":
@@ -234,6 +237,13 @@ func TestInteractiveNewTabsInBrowser(t *testing.T) {
 		wait(i+2, 2)
 	}
 	current := wait(3, 2)
+	for until := time.Now().Add(4 * time.Second); current.Pages[1].Favicon == 0 || current.Pages[2].Favicon == 0; {
+		if !current.Active() || time.Now().After(until) {
+			t.Fatalf("missing live icons for interactive tabs: %+v", current.Pages)
+		}
+		time.Sleep(70 * time.Millisecond)
+		current = wait(3, 2)
+	}
 	t.Logf("new documents served=%d, recorded pages=%d domains=%d, first tab visits=%d", hits.Load(), len(current.Pages), current.DomainCount, current.Pages[0].Visits)
 	if current.DomainCount != 3 || hits.Load() != 2 {
 		t.Fatalf("domains=%d served=%d", current.DomainCount, hits.Load())

@@ -2,7 +2,10 @@ package scanner
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto"
@@ -16,9 +19,12 @@ import (
 // execution context (notably noopener links). Use their auto-attached CDP
 // sessions directly so no script evaluation has to finish before resuming.
 type interactiveTabs struct {
-	conn       *chromedp.Conn
-	closedLast bool
-	done       chan struct{}
+	conn         *chromedp.Conn
+	writer       sync.Mutex
+	iconReplies  chan cdproto.Message
+	iconSequence int64
+	closedLast   bool
+	done         chan struct{}
 }
 
 func listenInteractiveTabs(ctx context.Context, r *runtimeTask, endpoint string) (*interactiveTabs, error) {
@@ -28,7 +34,7 @@ func listenInteractiveTabs(ctx context.Context, r *runtimeTask, endpoint string)
 	if err != nil {
 		return nil, err
 	}
-	t := &interactiveTabs{conn: conn, done: make(chan struct{})}
+	t := &interactiveTabs{conn: conn, done: make(chan struct{}), iconReplies: make(chan cdproto.Message, 4)}
 	ready := make(chan error, 1)
 	go t.listen(ctx, r, chromedp.FromContext(ctx).Target.TargetID, ready)
 	select {
@@ -48,6 +54,55 @@ func (t *interactiveTabs) close() {
 	<-t.done
 }
 
+func (t *interactiveTabs) send(ctx context.Context, message *cdproto.Message) error {
+	t.writer.Lock()
+	defer t.writer.Unlock()
+	return t.conn.Write(ctx, message)
+}
+
+// A single icon worker uses negative IDs, separate from tab setup commands.
+// Never block the event stream on a late reply or report an icon as a scan error.
+func (t *interactiveTabs) iconReader(session target.SessionID) iconReader {
+	return func(ctx context.Context, id network.RequestID, svg bool) ([]byte, error) {
+		t.iconSequence--
+		seq := t.iconSequence
+		params := map[string]string{"requestId": string(id)}
+		method := cdproto.MethodType(cdproto.CommandAuditsGetEncodedResponse)
+		if svg {
+			method = cdproto.CommandNetworkGetResponseBody
+		} else {
+			params["encoding"] = "png"
+		}
+		data, _ := json.Marshal(params)
+		if err := t.send(ctx, &cdproto.Message{ID: seq, SessionID: session, Method: method, Params: data}); err != nil {
+			return nil, err
+		}
+		for {
+			select {
+			case <-t.done:
+				return nil, context.Canceled
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case reply := <-t.iconReplies:
+				if reply.ID != seq || reply.SessionID != session {
+					continue
+				}
+				var payload struct {
+					Body          string
+					Base64Encoded bool
+				}
+				if reply.Error != nil || json.Unmarshal(reply.Result, &payload) != nil {
+					return nil, nil
+				}
+				if svg && !payload.Base64Encoded {
+					return []byte(payload.Body), nil
+				}
+				return base64.StdEncoding.DecodeString(payload.Body)
+			}
+		}
+	}
+}
+
 func (t *interactiveTabs) listen(ctx context.Context, r *runtimeTask, root target.ID, ready chan<- error) {
 	tabs := map[target.SessionID]*scanTab{}
 	defer func() {
@@ -65,13 +120,20 @@ func (t *interactiveTabs) listen(ctx context.Context, r *runtimeTask, root targe
 	// Only page targets are eligible. Never attach to workers or browser UI.
 	params := []byte(`{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true,"filter":[{"type":"page"},{"exclude":true}]}`)
 	seq := int64(1)
-	if err := t.conn.Write(ctx, &cdproto.Message{ID: seq, Method: cdproto.CommandTargetSetAutoAttach, Params: params}); err != nil {
+	if err := t.send(ctx, &cdproto.Message{ID: seq, Method: cdproto.CommandTargetSetAutoAttach, Params: params}); err != nil {
 		return
 	}
 	for ctx.Err() == nil {
 		var msg cdproto.Message
 		if err := t.conn.Read(ctx, &msg); err != nil {
 			return
+		}
+		if msg.ID < 0 {
+			select {
+			case t.iconReplies <- msg:
+			default:
+			}
+			continue
 		}
 		if msg.ID != 0 {
 			if msg.ID == 1 {
@@ -115,12 +177,12 @@ func (t *interactiveTabs) listen(ctx context.Context, r *runtimeTask, root targe
 			}
 			send := func(method cdproto.MethodType) error {
 				seq++
-				return t.conn.Write(ctx, &cdproto.Message{ID: seq, SessionID: e.SessionID, Method: method})
+				return t.send(ctx, &cdproto.Message{ID: seq, SessionID: e.SessionID, Method: method})
 			}
 			if info.TargetID == root {
 				tabs[e.SessionID] = &r.rootTab
 			} else if info.Type == "page" && info.Subtype == "" {
-				tabs[e.SessionID] = &scanTab{active: make(map[network.RequestID]string), mainFrame: cdp.FrameID(info.TargetID)}
+				tabs[e.SessionID] = &scanTab{active: make(map[network.RequestID]string), mainFrame: cdp.FrameID(info.TargetID), iconTarget: string(info.TargetID), readIcon: t.iconReader(e.SessionID)}
 				if send(cdproto.CommandNetworkEnable) != nil || send(cdproto.CommandPageEnable) != nil {
 					return
 				}

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useState } from "react";
 import { Alert, Box, Button, Collapse, Typography } from "@mui/material";
 import type { Diagnostic } from "../types";
@@ -28,7 +29,7 @@ export default function DiagnosticAlert({
             onClick={() => setDetails((v) => !v)}
             aria-expanded={details}
           >
-            {details ? "收起诊断详情" : "查看诊断详情"}
+            {details ? tr("收起诊断详情") : tr("查看诊断详情")}
           </Button>
           <Collapse in={details}>
             <Box

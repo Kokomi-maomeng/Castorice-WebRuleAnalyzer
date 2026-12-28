@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n";
 import { Box, MenuItem, TextField } from "@mui/material";
 import { cardField } from "./SettingsField";
 import type { ScanOptions } from "../types";
@@ -31,18 +32,18 @@ export default function NetworkOptions({
       <TextField
         {...field}
         select
-        label="DNS 解析"
+        label={tr("DNS 解析")}
         slotProps={
-          cards
+          cards || locale() === "en"
             ? {
                 ...field?.slotProps,
                 select: {
                   renderValue: (value) =>
                     value === "secure"
-                      ? "独立安全 DNS"
+                      ? tr("独立安全 DNS")
                       : value === "system"
-                        ? "仅系统 DNS"
-                        : "系统 + 回退",
+                        ? tr("仅系统 DNS")
+                        : tr("系统 + 回退"),
                 },
               }
             : undefined
@@ -52,14 +53,16 @@ export default function NetworkOptions({
           set("dns_mode", e.target.value as ScanOptions["dns_mode"])
         }
       >
-        <MenuItem value="auto">系统 + Fake-IP 安全回退</MenuItem>
-        <MenuItem value="system">仅系统 DNS</MenuItem>
-        <MenuItem value="secure">独立安全 DNS</MenuItem>
+        <MenuItem value="auto" sx={{ whiteSpace: "normal" }}>
+          {tr("系统 + Fake-IP 安全回退")}
+        </MenuItem>
+        <MenuItem value="system">{tr("仅系统 DNS")}</MenuItem>
+        <MenuItem value="secure">{tr("独立安全 DNS")}</MenuItem>
       </TextField>
       <TextField
         {...field}
         select
-        label="安全 DNS 服务"
+        label={tr("安全 DNS 服务")}
         slotProps={
           cards
             ? {
@@ -82,9 +85,9 @@ export default function NetworkOptions({
       </TextField>
       <TextField
         {...field}
-        label="本机代理（可选）"
+        label={tr("本机代理（可选）")}
         value={options.upstream_proxy || ""}
-        placeholder="http://127.0.0.1:端口"
+        placeholder={tr("http://127.0.0.1:端口")}
         onChange={(e) => set("upstream_proxy", e.target.value.trim())}
         sx={cards ? undefined : { gridColumn: "1 / -1" }}
       />

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useState } from "react";
 import { Button, IconButton, LinearProgress, Tooltip } from "@mui/material";
 import { ErrorOutlineRounded, RefreshRounded } from "@mui/icons-material";
@@ -9,7 +10,9 @@ export function SourceProgress({ updates }: { updates: RuleUpdates }) {
   if (!updates.active) return null;
   return (
     <LinearProgress
-      aria-label={updates.checking ? "正在检查规则库更新" : "正在下载规则库"}
+      aria-label={
+        updates.checking ? tr("正在检查规则库更新") : tr("正在下载规则库")
+      }
       sx={{ position: "absolute", inset: "0 0 auto", height: 3, zIndex: 1 }}
     />
   );
@@ -35,7 +38,7 @@ export function DownloadMissing({
         void updates.download(updates.missing);
       }}
     >
-      全部下载
+      {tr("全部下载")}
     </Button>
   );
 }
@@ -50,11 +53,13 @@ export function CheckSources({
   return (
     <Tooltip
       describeChild
-      title={disabled || updates.active || !updates.canCheck ? "" : "检查更新"}
+      title={
+        disabled || updates.active || !updates.canCheck ? "" : tr("检查更新")
+      }
     >
       <IconButton
         size="small"
-        aria-label="检查更新"
+        aria-label={tr("检查更新")}
         disabled={disabled || !!updates.active || !updates.canCheck}
         onClick={() => void updates.check()}
       >
@@ -75,7 +80,7 @@ export function SourceProblem({
   return message ? (
     <ProblemIcon
       key={message}
-      label={source.id + " 的规则库提示"}
+      label={source.id + tr(" 的规则库提示")}
       message={message}
     />
   ) : null;
@@ -143,7 +148,13 @@ export function SourceButton({
   const action = sourceAction(source);
   const running = updates.active === source.id && !updates.checking;
   if (!action && !running) return null;
-  const label = running ? (action === "更新" ? "更新中" : "下载中") : action;
+  const label = running
+    ? action === "update"
+      ? tr("更新中")
+      : tr("下载中")
+    : action === "update"
+      ? tr("更新")
+      : tr("下载");
   return (
     <Button
       variant="outlined"

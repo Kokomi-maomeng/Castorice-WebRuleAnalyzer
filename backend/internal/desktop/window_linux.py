@@ -81,6 +81,53 @@ def save_window(path, state):
                 pass
 
 
+def configure_frame(window, view, manager):
+    # Allow the document to clip the complete GTK client, including menus.
+    # Never cut a second curve into an opaque window surface.
+    screen = window.get_screen()
+    visual = screen.get_rgba_visual()
+    if visual is not None and screen.is_composited():
+        window.set_visual(visual)
+        window.set_app_paintable(True)
+        view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+        manager.add_script(WebKit2.UserScript.new(
+            "if (window.castoriceWindow) document.documentElement.classList.add('transparent-frame');",
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.END, None, None,
+        ))
+        return
+
+    # Non-composited X11 sessions can still shape the native window. Some
+    # minimal GTK installations have no Cairo bindings or shape extension.
+    if not window.get_display().supports_shapes():
+        return
+    try:
+        import cairo
+        gi.require_foreign("cairo")
+    except ImportError:
+        return
+
+    def shape(widget, *_):
+        native = widget.get_window()
+        if native is None:
+            return
+        if native.get_state() & (Gdk.WindowState.MAXIMIZED | Gdk.WindowState.FULLSCREEN):
+            native.shape_combine_region(None, 0, 0)
+            return
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        radius = min(8, width // 2, height // 2)
+        region = cairo.Region(cairo.RectangleInt(0, radius, width, height - 2 * radius))
+        for y in range(radius):
+            inset = round(radius - (radius ** 2 - (radius - y - 0.5) ** 2) ** 0.5)
+            for row in (y, height - 1 - y):
+                region.union(cairo.RectangleInt(inset, row, width - 2 * inset, 1))
+        native.shape_combine_region(region, 0, 0)
+
+    window.connect("realize", shape)
+    window.connect("size-allocate", shape)
+    window.connect("window-state-event", shape)
+
+
 def main():
     config = json.load(sys.stdin)
     origin = config["url"]
@@ -95,6 +142,7 @@ def main():
     manager = WebKit2.UserContentManager()
     context = WebKit2.WebContext.new_ephemeral()
     view = WebKit2.WebView(web_context=context, user_content_manager=manager)
+    configure_frame(window, view, manager)
     window.add(view)
     view.show()
     last_press = None

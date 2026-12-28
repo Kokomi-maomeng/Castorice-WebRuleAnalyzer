@@ -25,7 +25,7 @@ func withAppearance(index, mode, accent string) string {
 	return strings.Replace(index, "<head>", "<head>"+meta, 1)
 }
 
-func Handler(appearance func() (string, string)) http.Handler {
+func Handler(appearance func() (string, string, string)) http.Handler {
 	root, _ := fs.Sub(assets, "dist")
 	entry, entryErr := fs.ReadFile(root, "index.html")
 	files := http.FileServer(http.FS(root))
@@ -34,7 +34,7 @@ func Handler(appearance func() (string, string)) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		if entryErr != nil {
-			http.Error(w, "前端尚未构建。请执行 scripts/build.ps1 或 npm run build。", 503)
+			http.Error(w, "The interface has not been built. Run scripts/build.ps1 or npm run build.\n前端尚未构建。请执行 scripts/build.ps1 或 npm run build。", 503)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
@@ -58,8 +58,11 @@ func Handler(appearance func() (string, string)) http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.URL.Path == "/" {
-				mode, accent := appearance()
+				mode, accent, language := appearance()
 				index := withAppearance(string(entry), mode, accent)
+				if language == "en" || language == "zh-CN" {
+					index = strings.Replace(index, "<head>", `<head><meta name="ui-language" content="`+language+`">`, 1)
+				}
 				http.ServeContent(w, r, "index.html", time.Time{}, strings.NewReader(index))
 				return
 			}

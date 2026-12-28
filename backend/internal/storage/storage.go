@@ -243,9 +243,15 @@ func (s *Store) SaveSettings(settings model.Settings) error {
 	return err
 }
 func (s *Store) SaveTheme(theme string) error {
-	_, err := s.DB.Exec(`INSERT INTO kv VALUES('settings',json_set(?, '$.theme', ?))
-		ON CONFLICT(key) DO UPDATE SET payload=json_set(CAST(kv.payload AS TEXT), '$.theme', ?)`,
-		string(data(model.DefaultSettings())), theme, theme)
+	return s.saveSetting("$.theme", theme)
+}
+func (s *Store) SaveScanMode(mode string) error {
+	return s.saveSetting("$.scan.mode", mode)
+}
+func (s *Store) saveSetting(path, value string) error {
+	_, err := s.DB.Exec(`INSERT INTO kv VALUES('settings',json_set(?, ?, ?))
+		ON CONFLICT(key) DO UPDATE SET payload=json_set(CAST(kv.payload AS TEXT), ?, ?)`,
+		string(data(model.DefaultSettings())), path, value, path, value)
 	return err
 }
 

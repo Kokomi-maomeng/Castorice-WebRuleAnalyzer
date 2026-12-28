@@ -16,6 +16,7 @@ export interface ScanOptions {
   browser_path: string;
 }
 export interface Settings {
+  language?: "system" | "zh-CN" | "en";
   scan: ScanOptions;
   theme: "light" | "dark" | "system";
   theme_color?: ThemeColor;
@@ -29,6 +30,7 @@ export interface StorageUsage {
   reclaimable_bytes: number;
 }
 export interface PageRecord {
+  favicon?: number;
   first_visited_at?: string;
   first_visit_route?: boolean;
   url: string;
@@ -40,6 +42,8 @@ export interface PageRecord {
   observation_ms?: number;
 }
 export interface ScanTask {
+  favicons?: string[];
+  current_favicon?: number;
   diagnostic?: Diagnostic;
   summary?: RequestSummary;
   page_title?: string;
@@ -159,6 +163,7 @@ export interface PreviewEntry {
   selected: boolean;
 }
 export interface ExportJob {
+  language?: "en" | "zh-CN";
   category_versions?: Record<string, string>;
   task_id: string;
   mode: "observed" | "merged";

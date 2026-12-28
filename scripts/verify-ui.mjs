@@ -11,7 +11,7 @@ const base = process.env.CASTORICE_TEST_URL || 'http://127.0.0.1:19120';
 const output = process.env.CASTORICE_UI_OUTPUT || path.join(root, '.runtime/ui-acceptance');
 await fs.mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));

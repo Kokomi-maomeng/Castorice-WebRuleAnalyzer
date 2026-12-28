@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useRef, type ReactNode } from "react";
 import {
   Box,
@@ -18,7 +19,7 @@ import {
 } from "./RuleSourceControls";
 import type { RuleUpdates } from "../hooks/useRuleUpdates";
 import type { RuleSource } from "../types";
-import { tipText } from "../utils/format";
+import { calendarDay, tipText } from "../utils/format";
 
 export interface ExportMenu {
   kind: "clash" | "library";
@@ -95,7 +96,7 @@ export default function ExportPopover({
         elevation={6}
         role="region"
         id={library ? "export-downloads" : "clash-options"}
-        aria-label={library ? "规则库下载" : "Clash 输出选项"}
+        aria-label={library ? tr("规则库下载") : tr("Clash 输出选项")}
         sx={{ border: 1, borderColor: "divider", p: library ? 0 : 0.75 }}
       >
         {children}
@@ -141,14 +142,14 @@ export function RuleDownloads({
       >
         <SourceProgress updates={updates} />
         <Typography component="h3" variant="subtitle2" sx={{ mr: "auto" }}>
-          开源规则库
+          {tr("开源规则库")}
         </Typography>
         <DownloadMissing updates={updates} beforeStart={keepFocus} />
         <CheckSources updates={updates} />
         <IconButton
           size="small"
           ref={close}
-          aria-label="关闭规则库下载"
+          aria-label={tr("关闭规则库下载")}
           onClick={onClose}
         >
           <CloseRounded fontSize="small" />
@@ -156,15 +157,15 @@ export function RuleDownloads({
       </Stack>
       <Box sx={{ px: 1.5, pb: 0.5 }}>
         {loading && !sources.length && (
-          <Typography variant="body2">正在读取规则库…</Typography>
+          <Typography variant="body2">{tr("正在读取规则库…")}</Typography>
         )}
         {!loading && (error || !sources.length) && (
           <Box>
             <Typography color="error" variant="body2" role="alert">
-              {tipText(error || "暂无可用的规则库")}
+              {tipText(error || tr("暂无可用的规则库"))}
             </Typography>
             <Button disabled={!!updates.active} size="small" onClick={onRetry}>
-              重试
+              {tr("重试")}
             </Button>
           </Box>
         )}
@@ -190,9 +191,10 @@ export function RuleDownloads({
               </Stack>
               <Typography variant="caption" color="text.secondary">
                 {source.category_count
-                  ? source.category_count + " 个分类"
-                  : "未下载"}
-                {source.archived_on && " · " + source.archived_on + " 停止维护"}
+                  ? tr("{0} 个分类", source.category_count)
+                  : tr("未下载")}
+                {source.archived_on &&
+                  " · " + calendarDay(source.archived_on) + tr(" 停止维护")}
               </Typography>
             </Box>
             <SourceButton

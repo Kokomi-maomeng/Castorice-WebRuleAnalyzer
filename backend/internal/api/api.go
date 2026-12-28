@@ -338,7 +338,7 @@ func (s *Server) Handler() http.Handler {
 		if handleError(w, err) {
 			return
 		}
-		settings := model.Settings{TaskEventLimit: current.TaskEventLimit, ThemeColor: current.ThemeColor}
+		settings := model.Settings{Language: current.Language, TaskEventLimit: current.TaskEventLimit, ThemeColor: current.ThemeColor}
 		if !decode(w, r, &settings) {
 			return
 		}
@@ -353,6 +353,15 @@ func (s *Server) Handler() http.Handler {
 		}
 		respond(w, 200, settings)
 	})
+	mux.HandleFunc("PUT /api/settings/scan-mode", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Mode string `json:"mode"`
+		}
+		if !decode(w, r, &body) || handleError(w, scanner.ValidateMode(body.Mode)) || handleError(w, s.Store.SaveScanMode(body.Mode)) {
+			return
+		}
+		respond(w, 200, body)
+	})
 	mux.HandleFunc("PUT /api/settings/theme", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Theme string `json:"theme"`
@@ -363,12 +372,12 @@ func (s *Server) Handler() http.Handler {
 		respond(w, 200, body)
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "接口不存在") })
-	mux.Handle("/", webui.Handler(func() (string, string) {
+	mux.Handle("/", webui.Handler(func() (string, string, string) {
 		settings, err := s.Store.Settings()
 		if err != nil {
-			return "", ""
+			return "", "", "system"
 		}
-		return settings.Theme, settings.ThemeColor
+		return settings.Theme, settings.ThemeColor, settings.Language
 	}))
 	return s.guard(apiBudgets(mux))
 }

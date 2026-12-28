@@ -29,6 +29,13 @@ type Engine struct {
 const sessionMarker = ".castorice-session"
 const sessionOwner = "Castorice-WebRuleAnalyzer\n"
 
+func ValidateMode(mode string) error {
+	if mode != "quick" && mode != "explore" && mode != "interactive" {
+		return errors.New("未知扫描模式")
+	}
+	return nil
+}
+
 func ValidateOptions(o model.ScanOptions) error {
 	if o.DNSMode != "" && o.DNSMode != "auto" && o.DNSMode != "system" && o.DNSMode != "secure" {
 		return errors.New("未知 DNS 解析模式")
@@ -39,8 +46,8 @@ func ValidateOptions(o model.ScanOptions) error {
 	if err := security.ValidateProxy(o.UpstreamProxy); err != nil {
 		return err
 	}
-	if o.Mode != "quick" && o.Mode != "explore" && o.Mode != "interactive" {
-		return errors.New("未知扫描模式")
+	if err := ValidateMode(o.Mode); err != nil {
+		return err
 	}
 	fields := []struct {
 		label           string
@@ -122,6 +129,10 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 		if err := session.close(); err != nil {
 			r.log("WARN", "cleanup", "采集浏览器退出清理未完成: "+err.Error())
 		}
+		r.readPageIcons(profile)
+		r.mu.Lock()
+		r.live = nil
+		r.mu.Unlock()
 	}()
 	tabCtx := session.tab
 	chromedp.ListenTarget(tabCtx, r.onEvent)
@@ -146,14 +157,17 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 	r.task.Browser = filepath.Base(browserPath)
 	r.revision++
 	r.mu.Unlock()
+	if session.endpoint == "" {
+		// The local allocator writes its loopback endpoint into this task's private profile.
+		if port, path := readDevToolsPort(profile); port != 0 {
+			session.endpoint = fmt.Sprintf("ws://127.0.0.1:%d%s", port, path)
+		}
+	}
+	stopIcons := r.startLiveIcons(ctx, session)
+	defer stopIcons()
 	if o.Mode == "interactive" {
 		if session.endpoint == "" {
-			// The local allocator writes its loopback endpoint into this task's private profile.
-			port, path := readDevToolsPort(profile)
-			if port == 0 {
-				return "browser_cdp_failed", errors.New("无法读取采集浏览器的调试端口")
-			}
-			session.endpoint = fmt.Sprintf("ws://127.0.0.1:%d%s", port, path)
+			return "browser_cdp_failed", errors.New("无法读取采集浏览器的调试端口")
 		}
 		return runInteractive(ctx, r, proxy, target, session)
 	}
@@ -465,7 +479,11 @@ func (r *runtimeTask) page(raw string, depth int, status, reason string) {
 		r.task.Pages = append(r.task.Pages, model.PageRecord{URL: location.display, Depth: depth, Status: status, Reason: reason})
 	}
 	if status == "visited" {
-		record := &r.task.Pages[r.pagesByKey[location.key]]
+		index := r.pagesByKey[location.key]
+		record := &r.task.Pages[index]
+		if dest := r.task.CurrentPage; dest != "" && dest != record.URL {
+			r.pageDestinations[index] = dest
+		}
 		record.Visits++
 		record.FirstVisitedAt = r.rootTab.pageStart
 		record.FirstVisitRoute = r.rootTab.routeStart

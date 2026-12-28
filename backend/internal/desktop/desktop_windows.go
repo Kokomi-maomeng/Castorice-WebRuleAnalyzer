@@ -36,6 +36,16 @@ import (
 var user32 = windows.NewLazySystemDLL("user32.dll")
 var messageBox = user32.NewProc("MessageBoxW")
 
+func init() {
+	langID, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetUserDefaultUILanguage").Call()
+	// The primary language ID covers all Chinese display language variants.
+	if langID&0x3ff == 0x04 {
+		systemLanguage = "zh-CN"
+	} else if langID != 0 {
+		systemLanguage = "en"
+	}
+}
+
 func Alert(message string) {
 	messageBox.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(message))), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("Castorice-WebRuleAnalyzer "+model.Version))), 0x10)
 }
@@ -239,7 +249,7 @@ func Worker(gate string) error {
 	}
 	defer service.Close()
 	frame, err := newWindowsFrame(webview2.WebViewOptions{DataPath: p.WebView, AutoFocus: true, WindowOptions: webview2.WindowOptions{
-		Title: "Castorice-WebRuleAnalyzer " + model.Version + " · Web分流规则分析器",
+		Title: "Castorice-WebRuleAnalyzer " + model.Version,
 		Width: windowWidth, Height: windowHeight, Center: true, IconId: 1,
 	}}, filepath.Join(p.Data, "window.json"))
 	if err != nil {
@@ -248,7 +258,6 @@ func Worker(gate string) error {
 	w := frame.view
 	defer w.Destroy()
 	defer frame.bindFindKeys()()
-	w.SetSize(minWindowWidth, minWindowHeight, webview2.HintMin)
 	if err = frame.installBridge(service.URL, p); err != nil {
 		return err
 	}

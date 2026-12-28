@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 let token = "";
 import type { Diagnostic } from "../types";
 let session: Promise<void> | undefined;
@@ -17,7 +18,8 @@ async function authorize() {
     session = fetch("/api/session", { signal: AbortSignal.timeout(30_000) })
       .then(async (r) => {
         const body = await r.json();
-        if (!r.ok) throw new Error(body.error?.message || "无法连接本地服务");
+        if (!r.ok)
+          throw new Error(body.error?.message || tr("无法连接本地服务"));
         token = body.data.token;
       })
       .catch((e) => {
@@ -58,7 +60,7 @@ export async function api<T>(
         session = undefined;
       }
       throw new APIError(
-        result.error?.message || "操作失败",
+        result.error?.message || tr("操作失败"),
         response.status,
         result.error?.code || "unknown",
         result.error?.diagnostic,
@@ -68,9 +70,10 @@ export async function api<T>(
   } catch (e) {
     if (e instanceof APIError || options.signal?.aborted) throw e;
     if (controller.signal.aborted)
-      throw new Error("服务响应超时，请稍后重试。");
-    if (e instanceof SyntaxError) throw new Error("服务返回了无法识别的数据。");
-    throw new Error("无法连接本地服务，请确认程序仍在运行。");
+      throw new Error(tr("服务响应超时，请稍后重试。"));
+    if (e instanceof SyntaxError)
+      throw new Error(tr("服务返回了无法识别的数据。"));
+    throw new Error(tr("无法连接本地服务，请确认程序仍在运行。"));
   } finally {
     clearTimeout(timeout);
     options.signal?.removeEventListener("abort", abort);
@@ -97,12 +100,12 @@ export async function download(
 }
 export async function copy(content: string) {
   if (!navigator.clipboard)
-    throw new Error("剪贴板不可用。可从文本预览手动复制，或保存文件。");
+    throw new Error(tr("剪贴板不可用。可从文本预览手动复制，或保存文件。"));
   try {
     await navigator.clipboard.writeText(content);
   } catch {
     throw new Error(
-      "浏览器拒绝了剪贴板操作。可从文本预览手动复制，或保存文件。",
+      tr("浏览器拒绝了剪贴板操作。可从文本预览手动复制，或保存文件。"),
     );
   }
 }

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { Box, Button } from "@mui/material";
 
@@ -19,7 +20,7 @@ export function SelectAllTextButton({ editorRef }: { editorRef: EditorRef }) {
         editorRef.current?.select();
       }}
     >
-      全选
+      {tr("全选")}
     </Button>
   );
 }

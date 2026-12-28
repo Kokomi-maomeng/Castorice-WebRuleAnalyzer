@@ -226,116 +226,283 @@ body,
   height: 100%;
   overflow: hidden;
 }
+body {
+  width: var(--app-viewport-width);
+  height: var(--app-viewport-height);
+}
 .app-shell {
   height: var(--app-viewport-height);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  position: relative;
+  overflow: clip;
 }
-body {
-  width: var(--app-viewport-width);
-  height: var(--app-viewport-height);
+/* Only one layer owns the outer edge. Native windows paint right up to
+   the compositor's clip. A second radius would expose the canvas behind it. */
+.app-shell:not(:has(.desktop-titlebar)) {
+  border-radius: calc(8px / var(--app-zoom));
+}
+:root.transparent-frame body {
+  background-color: transparent;
+}
+:root.transparent-frame #root {
+  background: var(--app-background);
+}
+:root.transparent-frame body:has(.desktop-titlebar[data-maximized="false"]) {
+  clip-path: inset(0 round calc(8px / var(--app-zoom)));
+  /* Composite the title bar and its hover fill before antialiasing the
+     outline, so the paper underneath cannot tint translucent edge pixels. */
+  mask-image: linear-gradient(black, black);
+}
+/* Keep title bar hit targets independent of the workspace zoom. */
+.app-top.MuiAppBar-root {
+  z-index: 1090;
+  container: titlebar / inline-size;
+  flex: none;
+}
+.desktop-top {
+  zoom: calc(1 / var(--app-zoom));
 }
 .app-titlebar.MuiToolbar-root {
   min-height: 42px;
   height: 42px;
-  padding-inline: 12px 6px;
-  gap: 2px;
-  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  padding-inline: 0;
+  column-gap: 4px;
+  --tool-size: 40px;
+  --window-size: 44px;
+  --step-size: 36px;
+  --zoom-width: 46px;
 }
-.app-titlebar .titlebar-brand {
-  grid-area: brand;
-}
-.app-titlebar .titlebar-zoom {
-  grid-area: zoom;
-}
-.app-titlebar .titlebar-tools {
-  grid-area: tools;
-}
-.app-titlebar .window-buttons {
-  grid-area: window;
-}
-.app-titlebar.desktop-titlebar {
-  padding-right: 0;
+.app-titlebar[data-window-drag] {
   user-select: none;
+  touch-action: none;
 }
 .titlebar-brand {
+  grid-area: 1/1;
   display: flex;
   align-items: center;
-  flex: 1;
   align-self: stretch;
   min-width: 0;
+  padding-inline-start: 12px;
   overflow: hidden;
   gap: 8px;
 }
 .titlebar-brand > svg {
   flex-shrink: 0;
 }
-.titlebar-brand[data-window-drag] {
-  touch-action: none;
+.titlebar-brand .brand-full {
+  min-width: 0;
+  text-overflow: ellipsis;
 }
-.window-buttons {
-  display: flex;
-  align-self: stretch;
-  margin-inline-start: 6px;
-  border-inline-start: 1px solid;
-}
-.titlebar-zoom {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  margin-inline-end: 4px;
-}
-.titlebar-zoom .MuiIconButton-root {
-  width: 36px;
-  height: 36px;
-  padding: 4px;
-}
-.titlebar-zoom .titlebar-zoom-value {
-  min-width: 4ch;
-  min-height: 36px;
-  padding: 4px;
-  font-variant-numeric: tabular-nums;
-}
-.titlebar-tools .titlebar-library {
+.app-titlebar .titlebar-library {
+  grid-area: 1/2;
+  justify-self: center;
   min-width: 0;
   min-height: 34px;
   padding: 3px 10px;
   white-space: nowrap;
   margin-inline: 3px;
 }
-.titlebar-tools .titlebar-library .MuiButton-startIcon {
-  margin-inline: 0 6px;
+.app-titlebar .titlebar-library .MuiButton-startIcon {
+  margin: 0 6px 0 0;
 }
-.titlebar-tools {
+.titlebar-actions,
+.titlebar-command-area,
+.titlebar-toolbox,
+.titlebar-tools,
+.titlebar-zoom,
+.window-buttons {
   display: flex;
+  flex: none;
   align-items: center;
-  flex: 0 0 auto;
-  gap: 2px;
+}
+.titlebar-actions {
+  grid-area: 1/3;
+  justify-self: end;
+  align-self: stretch;
+}
+.app-titlebar:not(.desktop-titlebar) .titlebar-actions {
+  margin-inline-end: 6px;
+}
+.titlebar-actions .titlebar-more {
+  display: none;
+}
+.titlebar-zoom {
+  margin-inline-end: 4px;
+}
+.titlebar-zoom .zoom-step {
+  width: var(--step-size);
+  height: 36px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+}
+.titlebar-zoom[data-expanded="false"] .zoom-step {
+  width: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+.titlebar-zoom .titlebar-zoom-value {
+  width: var(--zoom-width);
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  border-radius: 10px;
+}
+.titlebar-zoom[data-expanded="true"] .titlebar-zoom-value,
+.titlebar-more[aria-expanded="true"] {
+  color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 11%, transparent);
 }
 .titlebar-tools .MuiIconButton-root {
-  width: 40px;
-  height: 40px;
+  width: var(--tool-size);
+  height: min(40px, var(--tool-size));
   padding: 0;
   border-radius: 10px;
 }
 .titlebar-tools .MuiSvgIcon-root {
-  font-size: 22px;
+  font-size: min(22px, calc(var(--tool-size) - 6px));
 }
 .titlebar-tools .Mui-focusVisible,
 .titlebar-zoom .Mui-focusVisible {
   outline: 2px solid currentColor;
   outline-offset: -3px;
 }
-.window-buttons .MuiIconButton-root {
+.window-buttons {
+  align-self: stretch;
+  margin-inline-start: 5px;
+  border-inline-start: 1px solid;
+}
+.app-titlebar .window-buttons .MuiIconButton-root {
+  align-self: stretch;
   border-radius: 0;
-  width: 44px;
+  width: var(--window-size);
   padding: 0;
   transform: none;
 }
 .window-buttons .window-close:hover {
   color: white;
   background: #c42b1c;
+}
+@container titlebar (max-width: 1010px) {
+  .app-titlebar.desktop-titlebar {
+    --tool-size: 34px;
+    --window-size: 35px;
+    --step-size: 31px;
+  }
+}
+@container titlebar (max-width: 860px) {
+  .app-titlebar .titlebar-library {
+    padding-inline: 8px;
+    margin: 0;
+    min-width: 36px;
+  }
+  .app-titlebar .titlebar-library .library-label {
+    display: none;
+  }
+  .app-titlebar .titlebar-library .MuiButton-startIcon {
+    margin: 0;
+  }
+  .app-titlebar.desktop-titlebar {
+    /* Reserve the complete expanded zoom control and all seven actions. */
+    --tool-size: clamp(24px, calc((50cqi - 78px) / 9), 34px);
+    --window-size: var(--tool-size);
+    --step-size: var(--tool-size);
+    --zoom-width: 42px;
+  }
+  .desktop-titlebar .titlebar-zoom {
+    margin-inline-end: 1px;
+  }
+  .desktop-titlebar .window-buttons {
+    margin-inline-start: 1px;
+  }
+}
+@container titlebar (max-width: 660px) {
+  .app-titlebar:not(.desktop-titlebar) {
+    --tool-size: 30px;
+    --step-size: 28px;
+    --zoom-width: 42px;
+  }
+}
+@container titlebar (max-width: 574px) {
+  .titlebar-actions .titlebar-more {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+  }
+  .titlebar-toolbox {
+    position: absolute;
+    inset-inline-end: 8px;
+    top: calc(100% + 6px);
+    padding: 8px;
+    max-width: calc(100cqi - 16px);
+    max-height: calc(var(--app-viewport-height) - 64px);
+    overflow: auto;
+    flex-flow: column;
+    align-items: stretch;
+    gap: 6px;
+    border-radius: 18px;
+    border: 1px solid var(--toolbox-line);
+    background: var(--toolbox-bg);
+    box-shadow:
+      0 6px 20px #0002,
+      0 1px 4px #0001;
+    transform-origin: top right;
+    --tool-size: 38px;
+    --step-size: 31px;
+    --zoom-width: 45px;
+  }
+  .titlebar-toolbox[data-open="false"] {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+    pointer-events: none;
+  }
+  .titlebar-toolbox .titlebar-tools {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .titlebar-toolbox .titlebar-zoom {
+    margin: 0;
+    justify-content: center;
+    border-bottom: 1px solid var(--toolbox-line);
+    padding-block-end: 6px;
+  }
+}
+@container titlebar (max-width: 200px) {
+  .titlebar-toolbox {
+    --tool-size: 32px;
+    --step-size: 23px;
+    --zoom-width: 40px;
+    padding: 4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .titlebar-zoom .zoom-step.MuiIconButton-root {
+    transition:
+      width var(--motion-standard) var(--motion-ease),
+      opacity var(--motion-quick),
+      visibility var(--motion-quick),
+      background-color var(--motion-quick) !important;
+  }
+  .titlebar-toolbox {
+    transition:
+      opacity var(--motion-quick),
+      transform var(--motion-standard) var(--motion-ease),
+      visibility var(--motion-standard);
+  }
+  .titlebar-more svg {
+    transition: transform var(--motion-standard) var(--motion-ease);
+  }
+  .titlebar-more[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
 }
 .app-main {
   display: flex;
@@ -355,6 +522,13 @@ body {
 .scan-mode {
   width: 14rem;
 }
+.scan-mode:lang(en) {
+  width: 16.5rem;
+}
+.language-options .segmented-option > span {
+  min-height: 38px;
+  font-size: 0.875rem;
+}
 .scan-mode .segmented-option > span {
   padding-inline: 4px;
 }
@@ -367,6 +541,74 @@ body {
 .scan-address {
   min-width: 0;
   position: relative;
+  container: address / inline-size;
+}
+.scan-address .scan-progress {
+  position: absolute;
+  inset-inline: 10px;
+  inset-block-end: 0;
+  height: 3px;
+  border-radius: 3px;
+}
+.scan-address .scan-return {
+  min-height: 30px;
+  padding: 2px 7px;
+  margin-inline-end: -7px;
+  white-space: nowrap;
+}
+.scan-address:lang(en) .MuiInputAdornment-positionEnd:has(.scan-return) {
+  margin-inline-end: -7px;
+}
+.scan-address:lang(en) .scan-return {
+  margin-inline-end: 0;
+}
+.scan-address[data-running="true"] input {
+  text-overflow: ellipsis;
+}
+@container address (width < 290px) {
+  .scan-address:has(.scan-return) .MuiInputAdornment-positionStart {
+    display: none;
+  }
+  .scan-address .scan-return {
+    padding-inline: 3px;
+  }
+  .scan-return .MuiButton-startIcon {
+    margin-inline-end: 3px;
+  }
+}
+@container address (width < 244px) {
+  .scan-address:lang(en) .scan-return {
+    min-width: 0;
+    font-size: 0;
+  }
+  .scan-address:lang(en) .scan-return .MuiButton-startIcon {
+    margin: 0;
+  }
+}
+@container address (width < 200px) {
+  .scan-address .scan-return {
+    min-width: 0;
+    font-size: 0;
+  }
+  .scan-return .MuiButton-startIcon {
+    margin: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scan-address input {
+    transition: opacity var(--motion-standard) var(--motion-ease);
+  }
+  .scan-reset .MuiSvgIcon-root {
+    transition: transform var(--motion-standard) var(--motion-ease);
+  }
+  .scan-controls[data-resetting="true"] .scan-address input {
+    opacity: 0;
+    transition-duration: 120ms;
+  }
+  .scan-controls[data-resetting="true"] .scan-reset .MuiSvgIcon-root {
+    transform: rotate(-90deg);
+    transition-duration: 120ms;
+  }
 }
 .scan-address .scan-address-notice {
   position: absolute;
@@ -415,11 +657,17 @@ body {
   display: none;
 }
 .workspace {
+  position: relative;
   flex: 1;
   min-height: 360px;
   display: grid;
   grid-template-columns: minmax(290px, 0.8fr) minmax(0, 1.7fr);
   gap: 14px;
+}
+/* The grid and its inactive panel must switch together, even across zoom changes. */
+.workspace[data-mobile-panel="domains"] > .analysis-panel,
+.workspace[data-mobile-panel="analysis"] > .domain-panel {
+  display: var(--inactive-panel-display, flex);
 }
 .domain-panel,
 .analysis-panel {
@@ -428,6 +676,57 @@ body {
 }
 .analysis-panel {
   container: analysis / inline-size;
+}
+.workspace-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 100%;
+  min-height: min-content;
+  padding-inline: 12px;
+  text-align: center;
+}
+.workspace-empty-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 16px;
+}
+.workspace-empty-icon .MuiSvgIcon-root {
+  font-size: 35px;
+}
+/* Follow the domain list's center, or the flow's own center in single-panel mode. */
+@supports (top: anchor(--domain-empty center, anchor(--flow center))) {
+  .domain-results .workspace-empty {
+    anchor-name: --domain-empty;
+  }
+  #analysis-flow {
+    anchor-name: --flow;
+  }
+  #analysis-flow .workspace-empty {
+    position: absolute;
+    left: anchor(--flow left);
+    right: anchor(--flow right);
+    top: anchor(--domain-empty center, anchor(--flow center));
+    height: auto;
+    translate: 0 -50%;
+  }
+}
+/* Older WebViews can still center both prompts in equal-height panels. */
+@supports not (top: anchor(--domain-empty center, anchor(--flow center))) {
+  @container application (width > 850px) {
+    .workspace:has(#analysis-flow .workspace-empty) > section {
+      position: relative;
+    }
+    .workspace:has(#analysis-flow .workspace-empty) .workspace-empty {
+      position: absolute;
+      inset: 0;
+      padding-block-start: 3rem;
+      pointer-events: none;
+    }
+  }
 }
 .analysis-body {
   flex: 1;
@@ -468,24 +767,115 @@ body {
   column-gap: 10px;
   row-gap: 4px;
   padding: 6px 12px;
+  justify-content: flex-end;
 }
-.analysis-heading .analysis-status {
-  height: auto;
-  min-height: 25px;
-  flex-shrink: 0;
-  font-weight: 600;
-}
-.analysis-status .MuiChip-icon {
-  font-size: 16px;
-}
-.analysis-notices {
+.analysis-heading-main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  gap: inherit;
+  margin-inline-end: auto;
   min-width: 0;
-  margin-inline-start: auto;
+}
+.analysis-status-group {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.analysis-heading .analysis-help-toggle {
+  color: var(--app-primary);
+  border-radius: 999px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.analysis-heading .analysis-help-toggle .MuiButton-startIcon {
+  margin-inline: 0 4px;
+}
+.analysis-heading .analysis-help-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--app-primary) 13%, transparent);
+}
+.analysis-heading .analysis-status {
+  height: auto;
+  min-height: 26px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+.analysis-status .MuiChip-icon {
+  font-size: 16px;
+  flex: none;
+}
+.analysis-status .MuiChip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  padding-block: 3px;
+}
+.analysis-status[aria-expanded] .MuiChip-label {
+  padding-inline-end: 5px;
+}
+.analysis-status .disclosure-arrow {
+  font-size: 17px;
+  flex: none;
+}
+.analysis-heading .analysis-status[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-color: currentColor;
+}
+/* Popper positions in viewport pixels. Scale the card once and keep its
+   text at its final coordinates for the entire reveal. */
+.scan-time-popover {
+  z-index: 1190;
+  width: max-content;
+  zoom: calc(1 / var(--app-zoom));
+}
+.scan-time-popover > .MuiPaper-root {
+  zoom: var(--app-zoom);
+  /* WebKit measures intrinsic grid tracks before nested zoom. Give the
+     card a definite width and leave room for minimum font sizes at 50%. */
+  width: max(15.5rem, calc(10.5rem / var(--app-zoom)));
+  border-radius: 18px;
+  overflow: auto;
+  max-width: calc((100vw - 16px) / var(--app-zoom));
+  max-height: calc((100dvh - 16px) / var(--app-zoom));
+}
+.scan-times {
+  margin: 0;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: baseline;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.scan-times dt {
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--app-primary);
+}
+.scan-times dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+@container application (max-width: 275px) {
+  .scan-times {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    padding: 10px 12px;
+  }
+  .scan-times dd {
+    text-align: start;
+  }
+  .scan-times dd + dt {
+    margin-top: 5px;
+  }
 }
 .analysis-notice {
   display: flex;
@@ -512,12 +902,14 @@ body {
   white-space: nowrap;
 }
 .analysis-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 8px;
 }
 .analysis-metric {
+  flex: 1 0 78px;
+  min-width: 0;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -525,10 +917,82 @@ body {
   border-radius: 999px;
   padding: 8px 4px;
 }
+.analysis-metric:lang(en) {
+  flex-basis: 100px;
+}
 .analysis-metric-label {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.current-page {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+}
+.current-page strong {
+  flex-shrink: 0;
+}
+.current-page > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.current-page .site-icon,
+.page-identity .site-icon {
+  width: 16px;
+  height: 16px;
+  margin-block-start: 2px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.page-identity {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.page-copy-row {
+  cursor: pointer;
+}
+.page-copy {
+  display: block;
+  width: 100%;
+  background: none;
+  text-align: start;
+  font-size: 0.875rem;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.page-copy-row:is(:hover, :focus-within) .page-copy {
+  color: var(--app-primary);
+}
+.page-copy-row:focus-within {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
+}
+.page-copy:focus-visible {
+  outline: none;
+}
+.scan-steps .scan-step {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 4px;
+}
+.scan-step + .scan-step {
+  border-top: 1px solid var(--app-divider);
+}
+.scan-step .scan-step-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+.scan-step time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 .analysis-panel .analysis-inline-help {
   flex-shrink: 0;
@@ -598,19 +1062,13 @@ body {
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .analysis-notices {
-    flex: 1 0 100%;
-    justify-content: flex-start;
-    margin: 0;
-  }
 }
 @container analysis (max-width: 510px) {
   .analysis-tab-row .MuiTabs-list {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .analysis-tab-row .MuiTab-root {
-    grid-column: span 2;
     min-height: 36px;
     max-width: none;
     white-space: normal;
@@ -622,8 +1080,15 @@ body {
   .analysis-tab-row .MuiTab-root.Mui-selected {
     box-shadow: inset 0 -2px currentColor;
   }
-  .analysis-tab-row .MuiTab-root:nth-child(n + 4) {
-    grid-column: span 3;
+  .analysis-heading {
+    column-gap: 5px;
+    justify-content: flex-start;
+  }
+  .analysis-heading .MuiTypography-h6 {
+    font-size: 1.05rem;
+  }
+  .analysis-metric {
+    flex-basis: 68px;
   }
 }
 @container analysis (max-width: 395px) {
@@ -633,6 +1098,30 @@ body {
   .analysis-tab-row .MuiTab-root {
     padding-inline: 2px;
   }
+  .analysis-heading .analysis-help-toggle {
+    padding-inline: 5px;
+  }
+  .analysis-heading {
+    padding-inline: 8px;
+  }
+  .analysis-heading .analysis-status .MuiChip-label {
+    padding-inline: 5px;
+  }
+  #analysis-pages .MuiTableCell-root {
+    padding-inline: 5px;
+  }
+  #analysis-pages [aria-label] tr > :nth-child(2) {
+    width: 70px;
+  }
+  #analysis-pages table tr > :nth-child(3) {
+    width: 47px;
+  }
+  .page-identity {
+    gap: 4px;
+  }
+  .scan-steps .scan-step {
+    gap: 6px;
+  }
 }
 @container analysis (max-width: 320px) {
   .analysis-log-entry {
@@ -641,9 +1130,6 @@ body {
   .analysis-log-message {
     flex-basis: 100%;
   }
-}
-.brand-short {
-  display: none;
 }
 .rule-editor {
   flex: 1;
@@ -904,11 +1390,8 @@ body {
     gap: 8px;
   }
   .workspace {
+    --inactive-panel-display: none;
     grid-template-columns: minmax(0, 1fr);
-  }
-  .workspace[data-mobile-panel="domains"] > .analysis-panel,
-  .workspace[data-mobile-panel="analysis"] > .domain-panel {
-    display: none;
   }
   .mobile-switch {
     display: flex;
@@ -928,57 +1411,17 @@ body {
     grid-column: 1;
     width: 13.5rem;
   }
+  .scan-form > .scan-mode:lang(en) {
+    width: 15.5rem;
+  }
   .scan-form .scan-actions {
     grid-column: 1 / -1;
     justify-content: flex-end;
-  }
-  .brand-full {
-    display: none;
-  }
-  .brand-short {
-    display: inline;
-  }
-}
-@container application (max-width: 592px) {
-  .titlebar-tools .titlebar-library {
-    margin-inline: 0;
-    padding-inline: 6px;
-  }
-}
-@container application (max-width: 500px) {
-  .desktop-titlebar .titlebar-library .library-label {
-    display: none;
-  }
-  .desktop-titlebar .titlebar-library .MuiButton-startIcon {
-    margin-inline: 0;
-  }
-}
-@container application (max-width: 380px) {
-  .titlebar-tools .titlebar-library .library-label {
-    display: none;
-  }
-  .titlebar-tools .titlebar-library .MuiButton-startIcon {
-    margin-inline: 0;
   }
 }
 @container application (max-width: 560px) {
   .history-footer {
     padding-inline: 12px 4px;
-  }
-  .app-titlebar.MuiToolbar-root {
-    padding-inline-start: 6px;
-  }
-  .titlebar-brand {
-    gap: 4px;
-  }
-  .titlebar-tools .MuiIconButton-root {
-    width: 36px;
-  }
-  .titlebar-zoom .MuiIconButton-root {
-    width: 30px;
-  }
-  .window-buttons .MuiIconButton-root {
-    width: 30px;
   }
   .scan-actions .MuiButton-root {
     padding-inline: 6px;
@@ -993,6 +1436,7 @@ body {
   .scan-form {
     grid-template-columns: minmax(0, 1fr);
   }
+  .scan-form > .scan-mode:lang(en),
   .scan-form > .scan-mode,
   .scan-form > .scan-address {
     grid-row: auto;
@@ -1000,56 +1444,9 @@ body {
     width: 100%;
   }
 }
-@container application (max-width: 359px) {
-  .desktop-titlebar .titlebar-tools .MuiIconButton-root {
-    width: 31px;
-  }
-}
-@container application (max-width: 310px) {
-  .app-titlebar.MuiToolbar-root {
-    padding-inline-start: 2px;
-    gap: 1px;
-  }
-  .titlebar-brand > svg {
-    display: none;
-  }
-  .desktop-titlebar .titlebar-tools .MuiIconButton-root,
-  .titlebar-zoom .MuiIconButton-root,
-  .window-buttons .MuiIconButton-root {
-    width: 24px;
-    padding-inline: 0;
-  }
-  .window-buttons,
-  .titlebar-zoom {
-    margin-inline: 2px;
-  }
-}
-@container application (max-width: 275px) {
-  .app-titlebar.MuiToolbar-root {
-    display: grid;
-    grid-template: "brand tools" auto "zoom zoom" auto / minmax(0, 1fr) auto;
-    height: auto;
-    justify-items: start;
-    column-gap: 2px;
-  }
-  .app-titlebar.desktop-titlebar {
-    grid-template: "brand window" auto "zoom tools" auto / minmax(0, 1fr) auto;
-  }
-  .titlebar-brand {
-    width: 100%;
-  }
-  .window-buttons {
-    height: 32px;
-  }
+@container application (max-width: 322px) {
   .app-main {
     padding-inline: 6px;
-  }
-}
-@container application (max-width: 218px) {
-  .app-titlebar.desktop-titlebar {
-    grid-template:
-      "brand window" auto "zoom zoom" auto "tools tools" auto / minmax(0, 1fr)
-      auto;
   }
 }
 @container application (max-height: 500px) and (min-width: 561px) {
@@ -1108,7 +1505,40 @@ body {
   opacity: 1;
   stroke-dashoffset: 0;
 }
+@keyframes detail-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes icon-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .scan-step:last-child,
+  .analysis-notice,
+  .analysis-metrics,
+  .analysis-help .help-inner {
+    animation: detail-arrive var(--motion-standard) var(--motion-ease);
+  }
+  img.site-icon {
+    animation: icon-arrive var(--motion-standard) var(--motion-ease);
+  }
+  .page-copy {
+    transition: color var(--motion-quick) var(--motion-ease);
+  }
+  .page-copy-row:active {
+    background-color: color-mix(in srgb, var(--app-primary) 14%, transparent);
+  }
   .MuiCheckbox-root.MuiButtonBase-root {
     transition:
       color var(--motion-quick) var(--motion-ease),

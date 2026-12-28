@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import {
   createContext,
   useContext,
@@ -8,7 +9,7 @@ import {
 } from "react";
 import { api } from "../services/api";
 import type { RuleSource } from "../types";
-import { errorMessage } from "../utils/format";
+import { calendarDay, errorMessage } from "../utils/format";
 
 export function sourceAction(source: RuleSource) {
   if (
@@ -16,31 +17,32 @@ export function sourceAction(source: RuleSource) {
     source.status === "cache_invalid" ||
     source.loaded_count < source.category_count
   )
-    return "下载";
+    return "download";
   if (
     !source.archived_on &&
     source.version &&
     source.remote_version &&
     source.remote_version !== source.version
   )
-    return "更新";
+    return "update";
 }
 
 export function sourceSummary(source: RuleSource) {
-  if (source.archived_on) return source.archived_on + " 停止维护";
-  if (source.status === "cache_invalid") return "需重新下载";
-  if (!source.category_count) return "未下载";
-  if (source.loaded_count < source.category_count) return "待补全";
+  if (source.archived_on)
+    return calendarDay(source.archived_on) + tr(" 停止维护");
+  if (source.status === "cache_invalid") return tr("需重新下载");
+  if (!source.category_count) return tr("未下载");
+  if (source.loaded_count < source.category_count) return tr("待补全");
   if (!source.remote_version) return "";
-  if (source.remote_version === source.version) return "已是当前上游版本";
+  if (source.remote_version === source.version) return tr("已是当前上游版本");
   // A rewritten branch can point to a different commit with an older timestamp.
   if (
     source.remote_updated_at &&
     source.updated_at &&
     Date.parse(source.remote_updated_at) <= Date.parse(source.updated_at)
   )
-    return "上游版本已变动";
-  return "有新版本可下载";
+    return tr("上游版本已变动");
+  return tr("有新版本可下载");
 }
 
 type Operation = "check" | "sync";
@@ -77,7 +79,7 @@ function useRuleQueue() {
   const active = pending?.id || sources.find((s) => s.status === "syncing")?.id;
   const checking = pending?.operation === "check";
   const maintained = sources.filter((s) => !s.archived_on);
-  const missing = sources.filter((s) => sourceAction(s) === "下载");
+  const missing = sources.filter((s) => sourceAction(s) === "download");
 
   async function run(operation: Operation, targets: RuleSource[]) {
     if (active || !targets.length) return;

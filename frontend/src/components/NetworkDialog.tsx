@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useRef, useState, useEffect } from "react";
 import {
   Alert,
@@ -19,6 +20,7 @@ import {
 import { CloseRounded, ContentCopyRounded } from "@mui/icons-material";
 import { api, copy } from "../services/api";
 import type { DNSCheck, NetworkDiagnosis, ScanOptions } from "../types";
+import { serviceMessage } from "../i18n/service";
 import { errorMessage, tipText } from "../utils/format";
 import { scanAddressIssue } from "../utils/scanAddress";
 import DiagnosticAlert from "./DiagnosticAlert";
@@ -108,10 +110,10 @@ export default function NetworkDialog(p: {
     >
       <DialogTitle id="network-diagnostic-heading" className="dialog-heading">
         <Box component="span" id="network-diagnostic-title">
-          网络诊断
+          {tr("网络诊断")}
         </Box>
         <IconButton
-          aria-label="关闭网络诊断"
+          aria-label={tr("关闭网络诊断")}
           onClick={p.onClose}
           sx={{ ml: "auto", flexShrink: 0 }}
         >
@@ -120,16 +122,20 @@ export default function NetworkDialog(p: {
       </DialogTitle>
       <DialogContent dividers>
         <Typography sx={{ mb: 2, overflowWrap: "anywhere" }}>
-          {p.label ? `检测站点首页 · ${p.label}` : "请在主界面填写有效的域名"}
+          {p.label
+            ? tr("检测站点首页 · {0}", p.label)
+            : tr("请在主界面填写有效的域名")}
         </Typography>
         <NetworkOptions options={draft} onChange={change} />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          可用这里的 DNS 和代理运行诊断，也可临时应用到下次扫描
+          {tr("可用这里的 DNS 和代理运行诊断，也可临时应用到下次扫描")}
         </Typography>
         {draft.dns_mode === "secure" ? (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            选择独立安全 DNS 会将公网目标名交给{" "}
-            {draft.dns_provider === "google" ? "Google" : "Cloudflare"} 解析
+            {tr(
+              "选择独立安全 DNS 会将公网目标名交给 {0} 解析",
+              draft.dns_provider === "google" ? "Google" : "Cloudflare",
+            )}
           </Typography>
         ) : (
           <FormControlLabel
@@ -144,7 +150,10 @@ export default function NetworkDialog(p: {
                 }}
               />
             }
-            label={`另用 ${draft.dns_provider === "google" ? "Google" : "Cloudflare"} HTTPS DNS 对照解析`}
+            label={tr(
+              "另用 {0} HTTPS DNS 对照解析",
+              draft.dns_provider === "google" ? "Google" : "Cloudflare",
+            )}
           />
         )}
         <Box>
@@ -158,11 +167,11 @@ export default function NetworkDialog(p: {
                 }
               />
             }
-            label="探测 QUIC / HTTP/3"
+            label={tr("探测 QUIC / HTTP/3")}
           />
           {http3Mode && draft.upstream_proxy && (
             <RadioGroup
-              aria-label="HTTP/3 探测路径"
+              aria-label={tr("HTTP/3 探测路径")}
               value={http3Mode}
               onChange={(_, value) =>
                 changeHTTP3Mode(value === "direct" ? "direct" : "selected")
@@ -172,12 +181,12 @@ export default function NetworkDialog(p: {
               <FormControlLabel
                 value="selected"
                 control={<Radio disabled={busy} />}
-                label="沿用所选网络路径"
+                label={tr("沿用所选网络路径")}
               />
               <FormControlLabel
                 value="direct"
                 control={<Radio disabled={busy} />}
-                label="仅此探测独立使用系统网络"
+                label={tr("仅此探测独立使用系统网络")}
               />
             </RadioGroup>
           )}
@@ -189,14 +198,15 @@ export default function NetworkDialog(p: {
           disabled={busy || !p.url.trim()}
           startIcon={busy ? <CircularProgress size={16} /> : undefined}
         >
-          {busy ? "正在检测解析与连接…" : "运行网络诊断"}
+          {busy ? tr("正在检测解析与连接…") : tr("运行网络诊断")}
         </Button>
         {error && <Alert severity="error">{tipText(error)}</Alert>}
         {result && (
           <Stack sx={{ gap: 1 }} aria-busy={busy} inert={busy}>
             {result.http3 && <HTTP3Result result={result.http3} />}
             <Typography variant="body2">
-              扫描有效路径 · {result.route}
+              {tr("扫描有效路径 · ")}
+              {serviceMessage(result.route)}
             </Typography>
             {result.secure_note && (
               <Typography variant="body2" color="text.secondary">
@@ -205,15 +215,16 @@ export default function NetworkDialog(p: {
             )}
             {result.secure_queried && (
               <Typography variant="body2" color="text.secondary">
-                本次已向{" "}
-                {result.dns_provider === "google" ? "Google" : "Cloudflare"}{" "}
-                独立 DNS 查询目标域名
+                {tr(
+                  "本次已向 {0} 独立 DNS 查询目标域名",
+                  result.dns_provider === "google" ? "Google" : "Cloudflare",
+                )}
               </Typography>
             )}
             {(
               [
-                ["系统解析基线", result.system],
-                ["独立安全解析", result.secure],
+                [tr("系统解析基线"), result.system],
+                [tr("独立安全解析"), result.secure],
               ] as [string, DNSCheck | undefined][]
             ).map(([label, value]) => {
               if (!value) return null;
@@ -232,7 +243,7 @@ export default function NetworkDialog(p: {
                     className="mono"
                     sx={{ overflowWrap: "anywhere", my: 0.5 }}
                   >
-                    {value.addresses.join("、") || "未取得地址"}
+                    {value.addresses.join(tr("、")) || tr("未取得地址")}
                   </Typography>
                   {value.diagnostic && (
                     <DiagnosticAlert
@@ -242,11 +253,12 @@ export default function NetworkDialog(p: {
                   )}
                   {value === result.system && result.system_tcp && (
                     <Typography variant="body2">
-                      系统基线 TCP ·{" "}
+                      {tr("系统基线 TCP ·")}{" "}
                       {result.system_tcp.connected
-                        ? "已连接"
+                        ? tr("已连接")
                         : tipText(
-                            result.system_tcp.diagnostic?.message || "未连接",
+                            result.system_tcp.diagnostic?.message ||
+                              tr("未连接"),
                           )}
                     </Typography>
                   )}
@@ -260,34 +272,52 @@ export default function NetworkDialog(p: {
               />
             ) : (
               <Alert severity="success">
-                扫描有效路径已建立 TCP
-                连接。可通过实际扫描核对页面、证书及业务可用性
+                {tr(
+                  "扫描有效路径已建立 TCP 连接。可通过实际扫描核对页面、证书及业务可用性",
+                )}
               </Alert>
             )}
             <Button
               startIcon={<ContentCopyRounded />}
               onClick={() =>
-                void copy(JSON.stringify(result, null, 2))
-                  .then(() => p.notify("诊断已复制"))
+                void copy(
+                  JSON.stringify(
+                    result,
+                    (key, value) =>
+                      typeof value === "string" &&
+                      [
+                        "route",
+                        "secure_note",
+                        "advertisement_source",
+                        "message",
+                        "hint",
+                        "detail",
+                      ].includes(key)
+                        ? serviceMessage(value)
+                        : value,
+                    2,
+                  ),
+                )
+                  .then(() => p.notify(tr("诊断已复制")))
                   .catch((e) => p.notify(errorMessage(e)))
               }
             >
-              复制诊断结果
+              {tr("复制诊断结果")}
             </Button>
           </Stack>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={p.onClose}>关闭</Button>
+        <Button onClick={p.onClose}>{tr("关闭")}</Button>
         <Button
           variant="contained"
           onClick={() => {
             p.onApply(draft);
             p.onClose();
-            p.notify("下次扫描将使用这里的网络选项");
+            p.notify(tr("下次扫描将使用这里的网络选项"));
           }}
         >
-          用于下次扫描
+          {tr("用于下次扫描")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -309,24 +339,29 @@ function HTTP3Result({
         borderRadius: 2,
       }}
     >
-      <Typography sx={{ fontWeight: 600 }}>QUIC / HTTP/3 探测</Typography>
+      <Typography sx={{ fontWeight: 600 }}>
+        {tr("QUIC / HTTP/3 探测")}
+      </Typography>
       <Typography variant="body2">
-        原始主机及端口探测 · {result.origin_host} · 端口 {result.origin_port}
+        {tr("原始主机及端口探测 · ")}
+        {result.origin_host}
+        {tr(" · 端口 ")}
+        {result.origin_port}
       </Typography>
       <Typography variant="caption" color="text.secondary">
-        Alt-Svc 声明可能指向其他端点
+        {tr("Alt-Svc 声明可能指向其他端点")}
       </Typography>
-      <Typography variant="body2">{result.route}</Typography>
+      <Typography variant="body2">{serviceMessage(result.route)}</Typography>
       <Typography variant="body2">
         {result.advertised === undefined
-          ? "未取得 Alt-Svc 声明"
-          : `${result.advertisement_source} ${result.advertised ? "声明了 h3" : "未声明 h3"}`}
+          ? tr("未取得 Alt-Svc 声明")
+          : `${serviceMessage(result.advertisement_source || "")} ${result.advertised ? tr("声明了 h3") : tr("未声明 h3")}`}
       </Typography>
       <Typography variant="body2">
-        {result.alpn ? `实际协商 ${result.alpn}` : "未协商 HTTP/3"}
+        {result.alpn ? tr("实际协商 {0}", result.alpn) : tr("未协商 HTTP/3")}
         {result.http_status
           ? ` · HTTP ${result.http_status}`
-          : " · 未取得 HTTP 响应"}
+          : tr(" · 未取得 HTTP 响应")}
       </Typography>
       {result.diagnostic && (
         <DiagnosticAlert diagnostic={result.diagnostic} severity="warning" />

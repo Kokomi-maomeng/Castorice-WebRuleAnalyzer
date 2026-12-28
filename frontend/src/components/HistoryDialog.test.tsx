@@ -61,7 +61,8 @@ it("清空覆盖全部已结束记录，确认前不删除，活动任务不可�
   expect(
     screen.getByRole("checkbox", { name: "选择历史 live.example" }),
   ).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "清空已结束历史" }));
+  expect(screen.queryByRole("button", { name: /删除所选/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "删除所有记录" }));
   expect(screen.getByText(/129 条扫描记录/)).toBeInTheDocument();
   expect(mockAPI.mock.calls.some(([, method]) => method === "DELETE")).toBe(
     false,
@@ -73,6 +74,35 @@ it("清空覆盖全部已结束记录，确认前不删除，活动任务不可�
   expect(mockAPI).toHaveBeenCalledWith("/scans", "DELETE", {
     all_finished: true,
   });
+});
+
+it("工具栏根据勾选数量切换同一个按钮，只提交确认的选项", async () => {
+  const rows = [done, { ...done, id: "other", target_url: "other.example" }];
+  mockAPI.mockImplementation(async (_path: string, method?: string) =>
+    method === "DELETE"
+      ? { deleted: 1, ids: ["other"] }
+      : { items: rows, total: 2, finished_count: 2 },
+  );
+  render(<HistoryDialog onClose={vi.fn()} onOpen={vi.fn()} />);
+  const a = await screen.findByRole("checkbox", {
+    name: "选择历史 example.com",
+  });
+  const b = screen.getByRole("checkbox", { name: "选择历史 other.example" });
+  const action = screen.getByRole("button", { name: "删除所有记录" });
+  fireEvent.click(a);
+  expect(action).toHaveTextContent("删除所选(1)");
+  expect(screen.queryByText("删除所有记录")).toBeNull();
+  fireEvent.click(b);
+  expect(action).toHaveTextContent("删除所选(2)");
+  fireEvent.click(a);
+  fireEvent.click(b);
+  expect(action).toHaveTextContent("删除所有记录");
+  fireEvent.click(b);
+  fireEvent.click(action);
+  expect(screen.getByText(/所选的 1 条扫描记录/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+  await waitFor(() => expect(action).toHaveTextContent("删除所有记录"));
+  expect(mockAPI).toHaveBeenCalledWith("/scans", "DELETE", { ids: ["other"] });
 });
 
 it("单条删除失败保留原记录并显示错误", async () => {

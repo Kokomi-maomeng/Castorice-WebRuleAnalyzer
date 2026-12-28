@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Box, Tooltip } from "@mui/material";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
@@ -107,8 +108,8 @@ export default function SegmentedControl<T extends string>({
                 option.hint ??
                 (option.disclosure &&
                   (option.disclosure.expanded
-                    ? "再次点击或按空格收起选项"
-                    : "选中后再次点击或按空格展开选项"))
+                    ? tr("再次点击或按空格收起选项")
+                    : tr("选中后再次点击或按空格展开选项")))
               }
               aria-controls={option.disclosure?.controls}
               onClick={

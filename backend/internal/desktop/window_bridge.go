@@ -15,9 +15,11 @@ const (
 	windowClosingEvent              = "window.dispatchEvent(new Event('castorice-window-closing'));"
 )
 
+var systemLanguage string
+
 func windowBridge(origin string, paths portable.Paths, command, initialSystemTheme string) string {
 	base, _ := json.Marshal(origin)
-	metadata, _ := json.Marshal(map[string]string{"dataDir": paths.Data, "exportDir": paths.Exports, "version": model.Version})
+	metadata, _ := json.Marshal(map[string]string{"dataDir": paths.Data, "exportDir": paths.Exports, "version": model.Version, "systemLanguage": systemLanguage})
 	return `if (window === window.top && location.origin === ` + string(base) + `) {
 		Object.defineProperty(window, 'castoriceDesktop', {value: Object.freeze(` + string(metadata) + `)});
 		let maximized = false;

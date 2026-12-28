@@ -1,3 +1,4 @@
+import { tr, useAppLanguage, type Language } from "../i18n";
 import {
   lazy,
   Suspense,
@@ -14,6 +15,7 @@ import {
   CircularProgress,
   Collapse,
   CssBaseline,
+  Fade,
   Snackbar,
   Stack,
   ThemeProvider,
@@ -47,14 +49,11 @@ import {
   isRedacted,
   tipText,
 } from "../utils/format";
-import {
-  savedScanTarget,
-  scanAddressIssue,
-  scanTargetLabel,
-} from "../utils/scanAddress";
+import { savedScanTarget, scanTargetLabel } from "../utils/scanAddress";
 
 import { RuleUpdatesProvider } from "../hooks/useRuleUpdates";
 
+import type { SettingsPanels } from "../components/SettingsDialog";
 const SettingsDialog = lazy(() => import("../components/SettingsDialog"));
 const NetworkDialog = lazy(() => import("../components/NetworkDialog"));
 const HistoryDialog = lazy(() => import("../components/HistoryDialog"));
@@ -68,20 +67,28 @@ const emptyFilter: RequestFilter = {
   page: 0,
 };
 
+function taskAddress(task: ScanTask) {
+  return task.target_redacted || isRedacted(task.target_url)
+    ? ""
+    : scanTargetLabel(task.target_url);
+}
+
 export default function App() {
   const [startupAppearance] = useState(initialAppearance);
   const [settings, setSettings] = useState<Settings>();
+  const [languagePreview, setLanguagePreview] = useState<Language>();
+  const language = useAppLanguage(languagePreview ?? settings?.language);
   const [themePreview, setThemePreview] =
     useState<Pick<Settings, "theme" | "theme_color">>();
-  const [modeOverride, setScanMode] = useState<ScanOptions["mode"]>();
+  const modeSave = useRef(Promise.resolve());
   const [networkOverride, setScanNetwork] =
     useState<
       Pick<ScanOptions, "dns_mode" | "dns_provider" | "upstream_proxy">
     >();
-  const address = useScanAddress();
   const [historyTarget, setHistoryTarget] = useState("");
   const [id, setID] = useState("");
   const [resetCount, setResetCount] = useState(0);
+  const [resetting, setResetting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [recordingPending, setRecordingPending] = useState(false);
   const [initializing, setInitializing] = useState(true);
@@ -92,6 +99,8 @@ export default function App() {
   const [error, setError] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, notify] = useState("");
+  // Session-only view preferences survive dialog unmounts, never app restarts.
+  const [settingsPanels, setSettingsPanels] = useState<SettingsPanels>({});
   const [dialog, setDialog] = useState("");
   const [findRequest, requestFind] = useState(0);
   const pendingHistory = useRef<ScanTask>(undefined);
@@ -100,6 +109,7 @@ export default function App() {
     setDialogOpen(true);
   }
   function closeDialog() {
+    setLanguagePreview(undefined);
     setThemePreview(undefined);
     setDialogOpen(false);
   }
@@ -113,6 +123,12 @@ export default function App() {
   }
   const [tab, setTab] = useState(0);
   const [mobilePanel, setMobilePanel] = useState("domains");
+  // Keep the panel being used when a resize or zoom leaves room for just one.
+  function rememberPanel(event: React.SyntheticEvent) {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest(".analysis-panel")) setMobilePanel("analysis");
+    else if (event.target.closest(".domain-panel")) setMobilePanel("domains");
+  }
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<RequestFilter>(emptyFilter);
   const {
@@ -125,6 +141,7 @@ export default function App() {
     connection,
     syncingResults,
   } = useScan(id, filter);
+  const address = useScanAddress(task && savedScanTarget(task));
   const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
   const [nativeDark, setNativeDark] = useState(
     () => window.castoriceWindow?.systemDark,
@@ -136,7 +153,13 @@ export default function App() {
     window.addEventListener("castorice-system-theme", changed);
     return () => window.removeEventListener("castorice-system-theme", changed);
   }, []);
-  const { zoom, changeZoom, supported: zoomSupported } = useAppZoom();
+  const {
+    zoom,
+    changeZoom,
+    supported: zoomSupported,
+    zoomOpen,
+    setZoomOpen,
+  } = useAppZoom();
   useEffect(() => {
     function preventPageSelection(event: KeyboardEvent) {
       if (isApplicationSelectAll(event)) event.preventDefault();
@@ -156,8 +179,8 @@ export default function App() {
     appearance.theme === "dark" ||
     (appearance.theme === "system" && (nativeDark ?? systemDark));
   const theme = useMemo(
-    () => makeTheme(dark, reducedMotion, appearance.theme_color),
-    [dark, reducedMotion, appearance.theme_color],
+    () => makeTheme(dark, reducedMotion, appearance.theme_color, language),
+    [dark, reducedMotion, appearance.theme_color, language],
   );
   useLayoutEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>(
@@ -199,7 +222,21 @@ export default function App() {
   useEffect(() => {
     if (!initializing) window.castoriceWindow?.command("ready");
   }, [initializing]);
-  const selectedMode = modeOverride ?? settings?.scan.mode;
+  function selectMode(mode: ScanOptions["mode"]) {
+    if (!settings) return;
+    setSettings({ ...settings, scan: { ...settings.scan, mode } });
+    // Keep rapid selections in click order, including a subsequent dialog save.
+    modeSave.current = modeSave.current
+      .then(() => api<void>("/settings/scan-mode", "PUT", { mode }))
+      .catch(() => notify(tr("扫描模式未能保存，本次选择仅在当前窗口生效")));
+  }
+  async function saveSettings(draft: Settings) {
+    await modeSave.current;
+    const saved = await api<Settings>("/settings", "PUT", draft);
+    setSettings(saved);
+    setScanNetwork(undefined);
+  }
+  const selectedMode = settings?.scan.mode;
   const options: ScanOptions | undefined =
     settings && selectedMode
       ? {
@@ -218,16 +255,27 @@ export default function App() {
     setTab(0);
   }
   function openTask(t: ScanTask) {
-    const redacted = t.target_redacted || isRedacted(t.target_url);
-    const saved = redacted ? undefined : savedScanTarget(t);
+    const host = taskAddress(t);
+    setResetting(false);
     resetView();
     setMobilePanel("domains");
     setTask((current) => (current?.id === t.id ? current : t));
     setID(t.id);
-    address.edit(redacted ? "" : scanTargetLabel(t.target_url), saved);
-    setHistoryTarget(redacted ? scanTargetLabel(t.target_url) : "");
+    address.edit(host);
+    setHistoryTarget(host ? "" : scanTargetLabel(t.target_url));
   }
   const running = !!currentActive;
+  const otherTask = currentActive?.id !== id ? currentActive : undefined;
+  // Keep the viewed record's input intact until the background scan finishes.
+  const displayedURL = otherTask ? taskAddress(otherTask) : address.value;
+  const networkURL =
+    (otherTask ? savedScanTarget(otherTask) : address.target)?.url ||
+    displayedURL;
+  function requestReset() {
+    if (resetting || running || busy || initializing) return;
+    if (reducedMotion) reset();
+    else setResetting(true);
+  }
   function reset(keepDialog = false) {
     if ((!keepDialog && running) || active(task) || busy || initializing)
       return;
@@ -243,13 +291,13 @@ export default function App() {
     setMobilePanel("domains");
   }
   async function start() {
-    if (!options || busy || running) return;
+    if (!options || busy || running || resetting) return;
     setBusy(true);
     setError("");
     try {
       const target = await address.prepare(address.value);
       if (!target) return;
-      address.setIssue("");
+      address.setIssue(undefined);
       const scan = await api<ScanTask>("/scans", "POST", {
         url: target.url,
         options,
@@ -264,7 +312,7 @@ export default function App() {
       setTask(scan);
       rememberActive(scan);
     } catch (e) {
-      address.setIssue(scanAddressIssue(e));
+      address.setIssue(e);
     } finally {
       setBusy(false);
     }
@@ -311,6 +359,8 @@ export default function App() {
           minZoom={minZoom}
           maxZoom={maxZoom}
           zoomSupported={zoomSupported}
+          zoomOpen={zoomOpen}
+          setZoomOpen={setZoomOpen}
           onZoom={changeZoom}
           onFind={() => requestFind((value) => value + 1)}
           onLibrary={() => openDialog("rules")}
@@ -322,12 +372,12 @@ export default function App() {
           component="main"
           className="app-main scroll-region"
           tabIndex={0}
-          aria-label="扫描工作区"
+          aria-label={tr("扫描工作区")}
         >
           {initializing && (
             <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
               <CircularProgress size={16} />
-              <Typography variant="body2">连接本地服务…</Typography>
+              <Typography variant="body2">{tr("连接本地服务…")}</Typography>
             </Stack>
           )}
           <Collapse in={!!error} unmountOnExit>
@@ -343,28 +393,33 @@ export default function App() {
                 setRetry((old) => old + 1);
               }}
             >
-              重新连接
+              {tr("重新连接")}
             </Button>
           )}
           {settings && options && (
             <>
               {!browserAvailable && (
                 <Alert severity="warning">
-                  采集需要 Chrome、Edge 或
-                  Chromium。请在运行服务的电脑安装浏览器，再重新打开应用
+                  {tr(
+                    "采集需要 Chrome、Edge 或 Chromium。请在运行服务的电脑安装浏览器，再重新打开应用",
+                  )}
                 </Alert>
               )}
               <ScanControls
-                url={address.value}
+                url={displayedURL}
                 setURL={address.edit}
                 onNormalize={address.prepare}
-                addressIssue={address.issue}
-                addressNotice={address.notice}
+                addressIssue={otherTask ? "" : address.issue}
+                addressNotice={otherTask ? "" : address.notice}
                 showingEarlierResult={!!task && !running}
-                historyTarget={historyTarget}
+                repeat={
+                  address.matchesPrevious && task?.options.mode === options.mode
+                }
+                historyTarget={otherTask ? "" : historyTarget}
+                onReturn={otherTask ? () => openTask(otherTask) : undefined}
                 browserAvailable={browserAvailable}
                 options={options}
-                setMode={setScanMode}
+                setMode={selectMode}
                 canShowBrowser={canShowBrowser}
                 running={running}
                 busy={busy || initializing}
@@ -378,79 +433,87 @@ export default function App() {
                 onRecordingChange={(paused) => void setRecordingPaused(paused)}
                 onStart={() => void start()}
                 onStop={() => void stop()}
-                onReset={reset}
+                resetting={resetting}
+                onReset={requestReset}
               />
-              {currentActive && currentActive.id !== id && (
-                <Alert
-                  severity="info"
-                  action={
-                    <Button onClick={() => openTask(currentActive)}>
-                      返回正在采集
-                    </Button>
-                  }
-                >
-                  {task ? "另一个任务正在采集" : "有任务正在采集"}
-                </Alert>
-              )}
               <Box className="mobile-switch">
                 <Button
                   size="small"
                   variant={mobilePanel === "domains" ? "contained" : "text"}
                   onClick={() => setMobilePanel("domains")}
                 >
-                  域名
+                  {tr("域名")}
                 </Button>
                 <Button
                   size="small"
                   variant={mobilePanel === "analysis" ? "contained" : "text"}
                   onClick={() => setMobilePanel("analysis")}
                 >
-                  实时分析
+                  {tr("实时分析")}
                 </Button>
               </Box>
-              <Box className="workspace" data-mobile-panel={mobilePanel}>
-                <DomainPanel
-                  key={`domains:${id}:${resetCount}`}
-                  task={task}
-                  syncingResults={syncingResults}
-                  domains={domains}
-                  excluded={excluded}
-                  onSelect={(hosts, selected) =>
-                    setExcluded((old) => {
-                      const value = new Set(old);
-                      for (const host of hosts) {
-                        if (selected) value.delete(host);
-                        else value.add(host);
-                      }
-                      return value;
-                    })
-                  }
-                  onExport={() => openDialog("export")}
-                  onRequests={(host) => {
-                    setFilter({ ...filter, host, exactHost: true, page: 0 });
-                    setTab(1);
-                    setMobilePanel("analysis");
-                  }}
-                  notify={notify}
-                />
-                <AnalysisPanel
-                  key={`analysis:${id}:${resetCount}`}
-                  task={task}
-                  options={options}
-                  browserManaged={browserManaged}
-                  connection={connection}
-                  syncingResults={syncingResults}
-                  requests={requests}
-                  total={total}
-                  filter={filter}
-                  setFilter={setFilter}
-                  logs={logs}
-                  tab={tab}
-                  setTab={setTab}
-                  logLevel={settings.log_level}
-                  notify={notify}
-                />
-              </Box>
+              <Fade
+                appear={false}
+                in={!resetting}
+                timeout={{
+                  exit: theme.transitions.duration.shortest,
+                  enter: theme.transitions.duration.short,
+                }}
+                onExited={() => {
+                  setResetting(false);
+                  reset();
+                }}
+              >
+                <Box
+                  className="workspace"
+                  data-mobile-panel={mobilePanel}
+                  onPointerDownCapture={rememberPanel}
+                  onFocusCapture={rememberPanel}
+                  inert={resetting}
+                >
+                  <DomainPanel
+                    key={`domains:${id}:${resetCount}`}
+                    task={task}
+                    syncingResults={syncingResults}
+                    domains={domains}
+                    excluded={excluded}
+                    onSelect={(hosts, selected) =>
+                      setExcluded((old) => {
+                        const value = new Set(old);
+                        for (const host of hosts) {
+                          if (selected) value.delete(host);
+                          else value.add(host);
+                        }
+                        return value;
+                      })
+                    }
+                    onExport={() => openDialog("export")}
+                    onRequests={(host) => {
+                      setFilter({ ...filter, host, exactHost: true, page: 0 });
+                      setTab(1);
+                      setMobilePanel("analysis");
+                    }}
+                    notify={notify}
+                  />
+                  <AnalysisPanel
+                    key={`analysis:${id}:${resetCount}`}
+                    task={task}
+                    options={options}
+                    browserManaged={browserManaged}
+                    connection={connection}
+                    syncingResults={syncingResults}
+                    requests={requests}
+                    total={total}
+                    filter={filter}
+                    setFilter={setFilter}
+                    logs={logs}
+                    tab={tab}
+                    setTab={setTab}
+                    logLevel={settings.log_level}
+                    notify={notify}
+                  />
+                </Box>
+              </Fade>
             </>
           )}
         </Box>
@@ -458,7 +521,7 @@ export default function App() {
           <Suspense
             fallback={
               <CircularProgress
-                aria-label="正在打开"
+                aria-label={tr("正在打开")}
                 size={22}
                 sx={{ position: "fixed", top: "45%", left: "48%" }}
               />
@@ -466,6 +529,8 @@ export default function App() {
           >
             {dialog === "settings" && settings && (
               <SettingsDialog
+                expanded={settingsPanels}
+                onExpand={setSettingsPanels}
                 open={dialogOpen}
                 onExited={dialogExited}
                 canShowBrowser={canShowBrowser}
@@ -473,11 +538,8 @@ export default function App() {
                 settings={settings}
                 selectedMode={options?.mode ?? settings.scan.mode}
                 onPreview={setThemePreview}
-                onSave={(value) => {
-                  setSettings(value);
-                  setScanMode(undefined);
-                  setScanNetwork(undefined);
-                }}
+                onLanguagePreview={setLanguagePreview}
+                onSave={saveSettings}
                 onClose={closeDialog}
                 notify={notify}
               />
@@ -487,8 +549,8 @@ export default function App() {
                 open={dialogOpen}
                 onExited={dialogExited}
                 onClose={closeDialog}
-                url={address.target?.url || address.value}
-                label={address.target?.url || address.value.trim()}
+                url={networkURL}
+                label={networkURL.trim()}
                 options={options}
                 onApply={({ dns_mode, dns_provider, upstream_proxy }) => {
                   setScanNetwork({ dns_mode, dns_provider, upstream_proxy });

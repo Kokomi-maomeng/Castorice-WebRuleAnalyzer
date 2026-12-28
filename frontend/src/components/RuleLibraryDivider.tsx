@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useRef, type PointerEvent } from "react";
 import { Box } from "@mui/material";
 
@@ -39,7 +40,7 @@ export default function RuleLibraryDivider({
       className="library-divider"
       role="separator"
       tabIndex={0}
-      aria-label="调整规则分类列表宽度"
+      aria-label={tr("调整规则分类列表宽度")}
       aria-controls={controls}
       aria-orientation="vertical"
       aria-valuenow={width}

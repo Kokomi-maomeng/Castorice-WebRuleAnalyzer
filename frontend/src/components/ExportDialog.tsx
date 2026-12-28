@@ -1,3 +1,5 @@
+import { serviceMessage } from "../i18n/service";
+import { locale, tr } from "../i18n";
 import { Tooltip } from "@mui/material";
 import {
   useCallback,
@@ -78,12 +80,22 @@ interface Props {
 }
 const suffixWarning =
   "已主动选择 DOMAIN-SUFFIX：这会包含观察 Hostname 的全部子域名，扩大匹配范围。";
-const suffixHelp =
-  "后缀匹配会包含观察域名的全部子域名；默认精确 DOMAIN 更保守。";
+const suffixHelp = () =>
+  tr("后缀匹配会包含观察域名的全部子域名；默认精确 DOMAIN 更保守。");
 const defaultFilename = "castorice-rules";
 const scopes: { value: ExportJob["mode"]; label: string }[] = [
-  { value: "observed", label: "抓取结果" },
-  { value: "merged", label: "抓取结果+开源规则库" },
+  {
+    value: "observed",
+    get label() {
+      return tr("抓取结果");
+    },
+  },
+  {
+    value: "merged",
+    get label() {
+      return tr("抓取结果+开源规则库");
+    },
+  },
 ];
 const formats: { value: ExportFormat; label: string }[] = [
   { value: "clash", label: "Clash / Mihomo YAML" },
@@ -110,7 +122,7 @@ function Pager(p: {
   onSize: (size: PageSize) => void;
 }) {
   const isContent = p.selected === undefined;
-  const label = isContent ? "每页行数" : "每页条目";
+  const label = isContent ? tr("每页行数") : tr("每页条目");
   const pages =
     p.size === "all" ? 0 : Math.ceil((p.filteredCount ?? p.count) / p.size);
   return (
@@ -126,14 +138,14 @@ function Pager(p: {
           boundaryCount={1}
           getItemAriaLabel={(type, page) =>
             type === "page"
-              ? `第 ${page} 页`
+              ? tr("第 {0} 页", page)
               : type === "next"
-                ? "下一页"
+                ? tr("下一页")
                 : type === "previous"
-                  ? "上一页"
+                  ? tr("上一页")
                   : type === "first"
-                    ? "第一页"
-                    : "最后一页"
+                    ? tr("第一页")
+                    : tr("最后一页")
           }
         />
       )}
@@ -142,7 +154,7 @@ function Pager(p: {
           variant="caption"
           color="text.secondary"
           className="preview-total"
-          aria-label={isContent ? "总行数" : "选中条目数 / 总条目数"}
+          aria-label={isContent ? tr("总行数") : tr("选中条目数 / 总条目数")}
         >
           {isContent ? p.count : `${p.selected} / ${p.count}`}
         </Typography>
@@ -156,7 +168,7 @@ function Pager(p: {
         >
           {(isContent ? contentPageSizes : entryPageSizes).map((size) => (
             <MenuItem key={size} value={size}>
-              {size === "all" ? "完整显示" : size}
+              {size === "all" ? tr("完整显示") : size}
             </MenuItem>
           ))}
         </TextField>
@@ -302,8 +314,10 @@ export default function ExportDialog(p: Props) {
     ),
   );
   const filenameForExport = filename.trim() || defaultFilename;
+  const language = locale();
   const job = useMemo<ExportJob>(
     () => ({
+      ...(language === "en" ? { language } : {}),
       task_id: p.task.id,
       mode: previewMode,
       category_ids: previewMode === "merged" ? categoryIDs : [],
@@ -318,6 +332,7 @@ export default function ExportDialog(p: Props) {
     }),
     [
       p.task.id,
+      language,
       domainSnapshot,
       previewMode,
       categoryIDs,
@@ -478,7 +493,7 @@ export default function ExportDialog(p: Props) {
             (stateFilter === "library" && !observed) ||
             (stateFilter === "covered" && !!e.covered_by)) &&
           (!q ||
-            `${e.rule_type},${e.rule_value} ${e.label} ${e.origins.map((o) => `${o.source}/${o.source_category}`).join(" ")}`
+            `${e.rule_type},${e.rule_value} ${serviceMessage(e.label)} ${e.origins.map((o) => `${o.source}/${o.source_category}`).join(" ")}`
               .toLowerCase()
               .includes(q))
         );
@@ -571,7 +586,9 @@ export default function ExportDialog(p: Props) {
         p.task.summary.http_error > 0 ||
         p.task.summary.unfinished > 0))
       ? [
-          "本次包含失败或未完成的请求。导出的是观察域名，可用于分流排障，不代表网站已成功访问或规则覆盖完整。",
+          tr(
+            "本次包含失败或未完成的请求。导出的是观察域名，可用于分流排障，不代表网站已成功访问或规则覆盖完整。",
+          ),
         ]
       : []),
     ...(result?.warnings.filter((w) => w !== suffixWarning) || []),
@@ -613,12 +630,12 @@ export default function ExportDialog(p: Props) {
     if (mode === "merged" && verifiedCopy === undefined) {
       useFreshResult(async (current) => {
         setCopyPreview({ key, content: current.content });
-        p.notify("已核对规则版本，点击「复制内容」复制");
+        p.notify(tr("已核对规则版本，点击「复制内容」复制"));
       });
       return;
     }
     void copy(draft ?? verifiedCopy ?? result.content)
-      .then(() => p.notify("完整规则已复制"))
+      .then(() => p.notify(tr("完整规则已复制")))
       .catch((e) => {
         setTab(1);
         setEditingKey(undefined);
@@ -644,11 +661,11 @@ export default function ExportDialog(p: Props) {
     >
       <DialogTitle id="export-dialog-heading" className="export-title">
         <Box component="span" id="export-dialog-title">
-          预览与导出规则
+          {tr("预览与导出规则")}
         </Box>
         {scopeWarnings.length > 0 && (
           <ContextHelp
-            label="查看抓取与范围提示"
+            label={tr("查看抓取与范围提示")}
             className="export-hint"
             warning
           >
@@ -680,9 +697,13 @@ export default function ExportDialog(p: Props) {
             setSettingsOpen(!settingsOpen);
           }}
         >
-          导出设置
+          {tr("导出设置")}
         </Button>
-        <IconButton aria-label="关闭导出" onClick={p.onClose} size="small">
+        <IconButton
+          aria-label={tr("关闭导出")}
+          onClick={p.onClose}
+          size="small"
+        >
           <CloseRounded />
         </IconButton>
       </DialogTitle>
@@ -700,7 +721,7 @@ export default function ExportDialog(p: Props) {
         >
           <Box className="export-primary-controls">
             <SegmentedControl
-              label="导出范围"
+              label={tr("导出范围")}
               className="export-scope"
               options={scopes}
               value={mode}
@@ -713,7 +734,7 @@ export default function ExportDialog(p: Props) {
             />
             <Box className="export-format">
               <SegmentedControl
-                label="输出格式"
+                label={tr("输出格式")}
                 options={formats.map((option) =>
                   option.value === "clash"
                     ? {
@@ -736,7 +757,7 @@ export default function ExportDialog(p: Props) {
             </Box>
             <TextField
               className="export-policy"
-              label="策略组名称"
+              label={tr("策略组名称")}
               value={policy}
               onChange={(e) => setPolicy(e.target.value)}
               disabled={format !== "clash"}
@@ -762,15 +783,15 @@ export default function ExportDialog(p: Props) {
                   loading={loadingLibrary || loadingCategory}
                   loadingText={
                     loadingCategory
-                      ? "正在下载并验证分类…"
-                      : "正在读取规则分类…"
+                      ? tr("正在下载并验证分类…")
+                      : tr("正在读取规则分类…")
                   }
                   noOptionsText={
                     hasRuleCategories
-                      ? "没有匹配的分类，请换个名称搜索"
+                      ? tr("没有匹配的分类，请换个名称搜索")
                       : libraryError
-                        ? "暂时无法读取分类，可重试"
-                        : "本地暂无可用的规则分类"
+                        ? tr("暂时无法读取分类，可重试")
+                        : tr("本地暂无可用的规则分类")
                   }
                   getOptionLabel={(c) => `${c.name} · ${c.source}`}
                   getOptionKey={(c) => c.id}
@@ -815,7 +836,7 @@ export default function ExportDialog(p: Props) {
                   renderInput={(params) => (
                     <TextField
                       {...params}
-                      label="规则分类"
+                      label={tr("规则分类")}
                       error={
                         !loadingLibrary && !libraryError && !hasRuleCategories
                       }
@@ -824,10 +845,10 @@ export default function ExportDialog(p: Props) {
                         ...params.slotProps,
                         htmlInput: {
                           ...params.slotProps.htmlInput,
-                          "aria-label": "规则分类",
+                          "aria-label": tr("规则分类"),
                         },
                       }}
-                      placeholder="搜索分类名称，如 Facebook"
+                      placeholder={tr("搜索分类名称，如 Facebook")}
                     />
                   )}
                   renderOption={(props, option, state) => {
@@ -851,9 +872,9 @@ export default function ExportDialog(p: Props) {
                           <Typography variant="caption" color="text.secondary">
                             {option.source} ·{" "}
                             {option.loaded
-                              ? `${option.rule_count} 条`
-                              : "按需下载"}
-                            {option.broad ? " · 通用集合" : ""}
+                              ? tr("{0} 条", option.rule_count)
+                              : tr("按需下载")}
+                            {option.broad ? tr(" · 通用集合") : ""}
                           </Typography>
                         </Box>
                       </li>
@@ -864,7 +885,7 @@ export default function ExportDialog(p: Props) {
                   <Button
                     variant="outlined"
                     className="export-download-library"
-                    aria-label="下载规则库"
+                    aria-label={tr("下载规则库")}
                     aria-expanded={menu?.kind === "library"}
                     aria-controls={
                       menu?.kind === "library" ? "export-downloads" : undefined
@@ -875,7 +896,7 @@ export default function ExportDialog(p: Props) {
                       toggleMenu("library", event.currentTarget)
                     }
                   >
-                    <span>下载规则库</span>
+                    <span>{tr("下载规则库")}</span>
                   </Button>
                 </Box>
               </Box>
@@ -883,7 +904,9 @@ export default function ExportDialog(p: Props) {
                 <Alert
                   severity="error"
                   sx={{ mt: 1 }}
-                  action={<Button onClick={refreshLibrary}>重试</Button>}
+                  action={
+                    <Button onClick={refreshLibrary}>{tr("重试")}</Button>
+                  }
                 >
                   {tipText(libraryError)}
                 </Alert>
@@ -896,7 +919,9 @@ export default function ExportDialog(p: Props) {
             severity="error"
             sx={{ mb: 1 }}
             action={
-              <Button onClick={() => setExcluded(new Set())}>恢复选择</Button>
+              <Button onClick={() => setExcluded(new Set())}>
+                {tr("恢复选择")}
+              </Button>
             }
           >
             {tipText(error)}
@@ -905,7 +930,7 @@ export default function ExportDialog(p: Props) {
         <Box className="export-preview-header" sx={{ borderColor: "divider" }}>
           <Box className="export-preview-tabs">
             <Tabs
-              aria-label="导出预览"
+              aria-label={tr("导出预览")}
               selectionFollowsFocus
               value={tab}
               onChange={(_, value) => {
@@ -915,12 +940,12 @@ export default function ExportDialog(p: Props) {
               }}
             >
               <Tab
-                label="条目与来源"
+                label={tr("条目与来源")}
                 id="export-entries-tab"
                 aria-controls="export-entries"
               />
               <Tab
-                label="文件内容"
+                label={tr("文件内容")}
                 id="export-content-tab"
                 aria-controls="export-content"
               />
@@ -928,11 +953,13 @@ export default function ExportDialog(p: Props) {
             {tab === 1 && (
               <Tooltip
                 describeChild
-                title={editing ? "退出编辑" : fresh ? "编辑文件内容" : ""}
+                title={
+                  editing ? tr("退出编辑") : fresh ? tr("编辑文件内容") : ""
+                }
               >
                 <IconButton
                   size="small"
-                  aria-label="编辑文件内容"
+                  aria-label={tr("编辑文件内容")}
                   aria-pressed={editing}
                   aria-controls="export-content"
                   color={editing ? "primary" : "default"}
@@ -967,31 +994,33 @@ export default function ExportDialog(p: Props) {
                 }
                 label={
                   <Typography variant="body2">
-                    域名范围使用 DOMAIN-SUFFIX
+                    {tr("域名范围使用 DOMAIN-SUFFIX")}
                   </Typography>
                 }
               />
               <ContextHelp
-                label="查看 DOMAIN-SUFFIX 提示"
+                label={tr("查看 DOMAIN-SUFFIX 提示")}
                 className="export-hint"
                 warning={suffix}
               >
-                {suffix ? suffixWarning + " " + suffixHelp : suffixHelp}
+                {suffix ? tr(suffixWarning) + " " + suffixHelp() : suffixHelp()}
               </ContextHelp>
             </Stack>
             {result && !error && (
               <Stack direction="row" className="preview-counts">
                 <Chip
-                  label={`重复或覆盖 ${emptySelection ? 0 : result.duplicate_or_covered} 条`}
+                  label={tr(
+                    "重复或覆盖 {0} 条",
+                    emptySelection ? 0 : result.duplicate_or_covered,
+                  )}
                 />
                 <Chip
                   label={
                     (draft !== undefined && draft !== result.content
-                      ? "原预览"
-                      : "最终导出") +
+                      ? tr("原预览")
+                      : tr("最终导出")) +
                     " " +
-                    (emptySelection ? 0 : result.final_rules) +
-                    " 条"
+                    tr("{0} 条", emptySelection ? 0 : result.final_rules)
                   }
                   color="primary"
                 />
@@ -1010,7 +1039,9 @@ export default function ExportDialog(p: Props) {
             }}
           >
             <Typography color="text.secondary">
-              {loading ? "正在计算合并与覆盖关系…" : "调整选择后查看预览"}
+              {loading
+                ? tr("正在计算合并与覆盖关系…")
+                : tr("调整选择后查看预览")}
             </Typography>
             {loading && <CircularProgress size={20} />}
           </Stack>
@@ -1030,18 +1061,18 @@ export default function ExportDialog(p: Props) {
           >
             <Stack direction="row" className="preview-toolbar">
               <TextField
-                placeholder="搜索规则、域名或来源分类"
+                placeholder={tr("搜索规则、域名或来源分类")}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setPage(0);
                 }}
-                slotProps={{ htmlInput: { "aria-label": "搜索预览条目" } }}
+                slotProps={{ htmlInput: { "aria-label": tr("搜索预览条目") } }}
                 sx={{ flex: 1, minWidth: 160 }}
               />
               <TextField
                 select
-                label="显示条目"
+                label={tr("显示条目")}
                 value={stateFilter}
                 onChange={(e) => {
                   setStateFilter(e.target.value);
@@ -1049,11 +1080,11 @@ export default function ExportDialog(p: Props) {
                 }}
                 sx={{ minWidth: 130 }}
               >
-                <MenuItem value="all">全部条目</MenuItem>
-                <MenuItem value="observed">本次抓取</MenuItem>
-                <MenuItem value="covered">被覆盖</MenuItem>
+                <MenuItem value="all">{tr("全部条目")}</MenuItem>
+                <MenuItem value="observed">{tr("本次抓取")}</MenuItem>
+                <MenuItem value="covered">{tr("被覆盖")}</MenuItem>
                 {mode === "merged" && (
-                  <MenuItem value="library">规则库补充</MenuItem>
+                  <MenuItem value="library">{tr("规则库补充")}</MenuItem>
                 )}
               </TextField>
               <Button
@@ -1062,14 +1093,14 @@ export default function ExportDialog(p: Props) {
                 disabled={!excluded.size}
                 onClick={() => setExcluded(new Set())}
               >
-                恢复全选
+                {tr("恢复全选")}
               </Button>
             </Stack>
             <TableContainer
               ref={entryScroll}
               className="preview-scroll scroll-region"
               role="region"
-              aria-label="预览条目列表"
+              aria-label={tr("预览条目列表")}
               onKeyDown={(event) =>
                 moveListFocus(event, [
                   "tbody input[type=checkbox]:not(:disabled)",
@@ -1091,14 +1122,16 @@ export default function ExportDialog(p: Props) {
                         }
                         disabled={!currentScope || !pageEntries.length}
                         size="small"
-                        slotProps={{ input: { "aria-label": "选择本页" } }}
+                        slotProps={{ input: { "aria-label": tr("选择本页") } }}
                         onChange={(_, checked) =>
                           setEntriesSelected(pageEntries.map(entryKey), checked)
                         }
                       />
                     </TableCell>
-                    <TableCell sx={{ width: "46%" }}>类型 / 域名</TableCell>
-                    <TableCell>来源与覆盖关系</TableCell>
+                    <TableCell sx={{ width: "46%" }}>
+                      {tr("类型 / 域名")}
+                    </TableCell>
+                    <TableCell>{tr("来源与覆盖关系")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -1131,7 +1164,7 @@ export default function ExportDialog(p: Props) {
                             disabled={!currentScope}
                             checked={!excluded.has(key)}
                             slotProps={{
-                              input: { "aria-label": `导出 ${key}` },
+                              input: { "aria-label": tr("导出 {0}", key) },
                             }}
                           />
                         </TableCell>
@@ -1149,13 +1182,13 @@ export default function ExportDialog(p: Props) {
                               variant="caption"
                               sx={{ display: "block" }}
                             >
-                              {entry.risk}
+                              {serviceMessage(entry.risk)}
                             </Typography>
                           )}
                         </TableCell>
                         <TableCell sx={{ overflowWrap: "anywhere" }}>
                           <Chip
-                            label={entry.label}
+                            label={serviceMessage(entry.label)}
                             color={
                               entry.label === "本次抓取"
                                 ? "default"
@@ -1175,7 +1208,7 @@ export default function ExportDialog(p: Props) {
                                 (o) =>
                                   `${o.source}/${o.source_category} @ ${o.source_version.slice(0, 8)}`,
                               )
-                              .join("；")}
+                              .join(tr("；"))}
                           </Typography>
                           <Collapse
                             in={!!entry.covered_by && !emptySelection}
@@ -1186,8 +1219,10 @@ export default function ExportDialog(p: Props) {
                               variant="caption"
                               color="text.secondary"
                             >
-                              由 {entry.covered_by}{" "}
-                              覆盖，不重复输出。取消上层规则后会恢复
+                              {tr(
+                                "由 {0} 覆盖，不重复输出。取消上层规则后会恢复",
+                                entry.covered_by,
+                              )}
                             </Typography>
                           </Collapse>
                         </TableCell>
@@ -1197,7 +1232,7 @@ export default function ExportDialog(p: Props) {
                   {!pageEntries.length && (
                     <TableRow>
                       <TableCell colSpan={3} sx={{ textAlign: "center", p: 3 }}>
-                        没有符合筛选条件的条目
+                        {tr("没有符合筛选条件的条目")}
                       </TableCell>
                     </TableRow>
                   )}
@@ -1231,18 +1266,18 @@ export default function ExportDialog(p: Props) {
               <>
                 <NumberedTextEditor
                   editorRef={editor}
-                  label="可手动复制的完整规则"
+                  label={tr("可手动复制的完整规则")}
                   value={fresh ? (draft ?? verifiedCopy ?? result.content) : ""}
                   autoFocus
                 />
                 <Button size="small" onClick={() => setManualCopy(false)}>
-                  返回文件预览
+                  {tr("返回文件预览")}
                 </Button>
               </>
             ) : editing ? (
               <NumberedTextEditor
                 editorRef={editor}
-                label="规则文件内容编辑区"
+                label={tr("规则文件内容编辑区")}
                 value={content}
                 onChange={updateDraft}
                 autoFocus
@@ -1254,7 +1289,7 @@ export default function ExportDialog(p: Props) {
                   className="preview-scroll content-preview"
                   tabIndex={0}
                   role="region"
-                  aria-label="规则文件预览"
+                  aria-label={tr("规则文件预览")}
                   sx={{ bgcolor: "action.hover", borderRadius: 1 }}
                 >
                   <Box className="preview-text-grid">
@@ -1312,12 +1347,14 @@ export default function ExportDialog(p: Props) {
                   current.filename + ".sources.txt",
                   "text/plain",
                 ).then((path) =>
-                  p.notify(path ? "已保存至 " + path : "已生成来源说明"),
+                  p.notify(
+                    path ? tr("已保存至 ") + path : tr("已生成来源说明"),
+                  ),
                 ),
               )
             }
           >
-            下载来源说明
+            {tr("下载来源说明")}
           </Button>
         )}
         <Box className="export-save-controls">
@@ -1328,12 +1365,12 @@ export default function ExportDialog(p: Props) {
             onClick={copyContent}
           >
             {mode === "merged" && verifiedCopy === undefined
-              ? "校验并准备复制"
-              : "复制内容"}
+              ? tr("校验并准备复制")
+              : tr("复制内容")}
           </Button>
           <TextField
             className="export-filename"
-            label="文件名称"
+            label={tr("文件名称")}
             placeholder={defaultFilename}
             value={filename}
             onChange={(e) => setFilename(e.target.value)}
@@ -1350,13 +1387,15 @@ export default function ExportDialog(p: Props) {
                   current.mime,
                 ).then((path) =>
                   p.notify(
-                    path ? `已保存至 ${path}` : `已生成 ${current.filename}`,
+                    path
+                      ? tr("已保存至 {0}", path)
+                      : tr("已生成 {0}", current.filename),
                   ),
                 ),
               )
             }
           >
-            {window.castoriceDesktop ? "保存到软件目录" : "下载文件"}
+            {window.castoriceDesktop ? tr("保存到软件目录") : tr("下载文件")}
           </Button>
         </Box>
       </DialogActions>
@@ -1380,7 +1419,7 @@ export default function ExportDialog(p: Props) {
                 onChange={(_, checked) => setListOnly(checked)}
               />
               <Typography component="span" variant="body2">
-                只输出规则列表（不含 rules:）
+                {tr("只输出规则列表（不含 rules:）")}
               </Typography>
             </ButtonBase>
           ) : (

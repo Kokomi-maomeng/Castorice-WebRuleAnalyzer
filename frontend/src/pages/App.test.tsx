@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,7 +10,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { defaultSettings } from "../test-settings";
-import { APIError } from "../services/api";
+import { APIError, copy } from "../services/api";
+import { date } from "../utils/format";
 import type { ScanTask } from "../types";
 const { mockAPI } = vi.hoisted(() => ({ mockAPI: vi.fn() }));
 vi.mock("../services/api", async (importOriginal) => ({
@@ -90,13 +92,184 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
+it("语言排在设置首项，预览立即切换，取消后还原且不写入", async () => {
+  render(<App />);
+  await screen.findByText("等待首次发现");
+  fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
+  const dialog = await screen.findByRole("dialog", { name: "软件设置" });
+  const section = within(dialog).getByRole("button", { name: "语言" });
+  expect(dialog.querySelector(".settings-toggle")).toBe(section);
+  fireEvent.click(section);
+  const group = within(dialog).getByRole("radiogroup", { name: "选择语言" });
+  expect(within(group).getByRole("radio", { name: "跟随系统" })).toBeChecked();
+  fireEvent.click(within(group).getByRole("radio", { name: "English" }));
+  expect(dialog).toHaveAccessibleName("Settings");
+  expect(within(dialog).getByRole("button", { name: "Language" })).toBe(
+    section,
+  );
+  expect(
+    within(dialog).getByRole("button", { name: "Save settings" }),
+  ).toBeVisible();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(
+    await screen.findByRole("button", { name: "软件设置" }),
+  ).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe("zh-CN");
+  expect(mockAPI).not.toHaveBeenCalledWith(
+    "/settings",
+    "PUT",
+    expect.anything(),
+  );
+});
+describe("标题栏", () => {
+  it("保留完整名称，点击缩放百分比或快捷键时再展开按钮", async () => {
+    render(<App />);
+    await screen.findByText("等待首次发现");
+    const bar = within(document.querySelector<HTMLElement>(".app-titlebar")!);
+    expect(bar.getByText("Castorice-WebRuleAnalyzer")).toBeVisible();
+    expect(bar.queryByText("规则分析器")).toBeNull();
+    const percentage = bar.getByRole("button", { name: /^缩放 100%/ });
+    expect(percentage).toHaveAttribute("aria-expanded", "false");
+    expect(bar.queryByRole("button", { name: "放大" })).toBeNull();
+    fireEvent.click(percentage);
+    fireEvent.click(bar.getByRole("button", { name: "放大" }));
+    expect(percentage).toHaveTextContent("110%");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(percentage).toHaveAttribute("aria-expanded", "false");
+    fireEvent.keyDown(window, { key: "+", ctrlKey: true });
+    expect(percentage).toHaveTextContent("125%");
+    expect(percentage).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+    expect(percentage).toHaveTextContent("110%");
+    fireEvent.click(percentage);
+    expect(percentage).toHaveTextContent("100%");
+    expect(percentage).toHaveAttribute("aria-expanded", "false");
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    fireEvent.pointerDown(document.body);
+    expect(percentage).toHaveAttribute("aria-expanded", "false");
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    expect(percentage).toHaveTextContent("100%");
+  });
+  function wheel(
+    target: EventTarget,
+    deltaY: number,
+    options: WheelEventInit = {},
+    time?: number,
+  ) {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      deltaY,
+      ...options,
+    });
+    if (time !== undefined)
+      Object.defineProperty(event, "timeStamp", { value: time });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  it("Ctrl 加滚轮、键盘与按钮共享缩放值，不干扰普通滚动", async () => {
+    const { unmount } = render(<App />);
+    const item = await screen.findByText("等待首次发现");
+    const percentage = screen.getByRole("button", { name: /^缩放 100%/ });
+    act(() => {
+      expect(wheel(item, 120, { ctrlKey: false })).toBe(false);
+      expect(wheel(item, 0, { deltaX: 120 })).toBe(false);
+      expect(wheel(item, 120, { altKey: true })).toBe(false);
+      expect(wheel(item, 120, { cancelable: false })).toBe(false);
+    });
+    expect(percentage).toHaveTextContent("100%");
+    expect(percentage).toHaveAttribute("aria-expanded", "false");
+    act(() => {
+      expect(wheel(item, -100)).toBe(true);
+    });
+    expect(percentage).toHaveAttribute("aria-expanded", "true");
+    expect(percentage).toHaveTextContent("110%");
+    expect(document.documentElement.style.getPropertyValue("--app-zoom")).toBe(
+      "1.1",
+    );
+    fireEvent.keyDown(window, { key: "+", ctrlKey: true });
+    expect(percentage).toHaveTextContent("125%");
+    act(() => {
+      expect(wheel(item, 100)).toBe(true);
+    });
+    expect(percentage).toHaveTextContent("110%");
+    fireEvent.click(screen.getByRole("button", { name: "缩小" }));
+    expect(percentage).toHaveTextContent("100%");
+    unmount();
+    expect(wheel(window, -100)).toBe(false);
+  });
+  it("达到两端时仍阻止浏览器缩放，弹窗内不会展开背后的工具", async () => {
+    render(<App />);
+    await screen.findByText("等待首次发现");
+    const percentage = screen.getByRole("button", { name: /^缩放 100%/ });
+    fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
+    const dialog = await screen.findByRole("dialog", { name: "软件设置" });
+    for (const [dy, value] of [
+      [-1, "200%"],
+      [1, "50%"],
+    ] as const) {
+      act(() => {
+        for (let i = 0; i < 11; i++) {
+          expect(
+            wheel(dialog, dy, { deltaMode: WheelEvent.DOM_DELTA_LINE }),
+          ).toBe(true);
+        }
+      });
+      expect(percentage).toHaveTextContent(value);
+      expect(percentage).toHaveAttribute("aria-expanded", "false");
+    }
+    fireEvent.keyDown(dialog, { key: "0", ctrlKey: true });
+    expect(percentage).toHaveTextContent("100%");
+  });
+  it("连续的小幅滚动合并计步，反向或停顿后立即响应", async () => {
+    render(<App />);
+    const item = await screen.findByText("等待首次发现");
+    const percentage = screen.getByRole("button", { name: /^缩放 100%/ });
+    act(() => {
+      for (let t = 0; t < 6; t++)
+        expect(wheel(item, -10, {}, t * 10)).toBe(true);
+    });
+    expect(percentage).toHaveTextContent("110%");
+    act(() => {
+      wheel(item, -10, {}, 60);
+    });
+    expect(percentage).toHaveTextContent("125%");
+    act(() => {
+      wheel(item, 2, {}, 70);
+    });
+    expect(percentage).toHaveTextContent("110%");
+    act(() => {
+      wheel(item, 2, {}, 400);
+    });
+    expect(percentage).toHaveTextContent("100%");
+  });
+  it("工具卡片可以打开设置，也可以点击外部或按 Escape 收起", async () => {
+    render(<App />);
+    await screen.findByText("等待首次发现");
+    const toggle = screen.getByRole("button", { name: "更多工具" });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    fireEvent.pointerDown(document.body);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
+    expect(
+      await screen.findByRole("dialog", { name: "软件设置" }),
+    ).toBeVisible();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+});
 describe("重置工作区", () => {
   it("空白工作区内置加载示例，切换不会打开窗口或创建扫描", async () => {
     render(<App />);
     await screen.findByText("等待首次发现");
     const open = vi.spyOn(window, "open");
-    fireEvent.click(screen.getByRole("tab", { name: "帮助" }));
-    const help = within(screen.getByRole("tabpanel", { name: "帮助" }));
+    fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+    const help = within(screen.getByRole("region", { name: "帮助" }));
     expect(help.getByText("页面已打开，只有图片超时")).toBeVisible();
     for (const [name, result] of [
       ["样式超时", "已访问 1 页"],
@@ -115,7 +288,7 @@ describe("重置工作区", () => {
       ),
     ).toBe(false);
     fireEvent.click(screen.getByRole("tab", { name: "运行日志" }));
-    expect(screen.queryByRole("tabpanel", { name: "帮助" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "帮助" })).toBeNull();
   });
   it("打开历史和重置工作区均保留下次采集的设置", async () => {
     render(<App />);
@@ -145,6 +318,7 @@ describe("重置工作区", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "保存设置" }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const summary = await screen.findByText(/下次 · 自行交互 · 200s 上限/);
+    expect(screen.getByRole("button", { name: "开始采集" })).toBeEnabled();
     expect(summary).toHaveAttribute(
       "title",
       expect.stringContaining(
@@ -157,13 +331,16 @@ describe("重置工作区", () => {
       target: { value: "example.com" },
     });
     fireEvent.click(screen.getByRole("button", { name: "重置工作区" }));
+    await screen.findByText("等待首次发现");
     expect(screen.getByRole("textbox", { name: "要分析的网站" })).toHaveValue(
       "",
     );
     expect(screen.getByRole("radio", { name: "自行交互" })).toBeChecked();
     expect(summary).toHaveTextContent(/下次 · 自行交互 · 200s 上限/);
     fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
-    fireEvent.click(await screen.findByRole("button", { name: "扫描配置" }));
+    expect(
+      await screen.findByRole("button", { name: "扫描配置" }),
+    ).toHaveAttribute("aria-expanded", "true");
     expect(
       await screen.findByRole("textbox", { name: "总时长 / 秒" }),
     ).toHaveValue("200");
@@ -177,6 +354,50 @@ describe("重置工作区", () => {
     return screen.findByRole("button", { name: "example.com" });
   }
 
+  it("根据当前结果和输入即时切换重新采集，清空工作区后恢复开始采集", async () => {
+    render(<App />);
+    await openHistory();
+    const input = screen.getByRole("textbox", { name: "要分析的网站" });
+    const action = () =>
+      screen.getByRole("button", { name: /^(开始|重新)采集$/ });
+    expect(action()).toHaveTextContent("重新采集");
+    fireEvent.click(screen.getByRole("radio", { name: "深度" }));
+    expect(action()).toHaveTextContent("开始采集");
+    fireEvent.change(input, { target: { value: "other.example.com" } });
+    fireEvent.click(screen.getByRole("radio", { name: "快速" }));
+    expect(action()).toHaveTextContent("开始采集");
+    fireEvent.change(input, { target: { value: "example.com" } });
+    expect(action()).toHaveTextContent("重新采集");
+    fireEvent.click(screen.getByRole("radio", { name: "自行交互" }));
+    expect(action()).toHaveTextContent("开始采集");
+    fireEvent.click(screen.getByRole("radio", { name: "快速" }));
+    expect(action()).toHaveTextContent("重新采集");
+    for (const [value, label] of [
+      ["other.example.com", "开始采集"],
+      ["example.com", "重新采集"],
+      ["https://example.com:8443", "开始采集"],
+      ["https://EXAMPLE.COM:443/", "重新采集"],
+      ["http://example.com", "开始采集"],
+    ]) {
+      fireEvent.change(input, { target: { value } });
+      expect(action()).toHaveTextContent(label);
+    }
+    fireEvent.blur(input);
+    await waitFor(() => expect(input).toHaveValue("example.com"));
+    expect(action()).toHaveTextContent("开始采集");
+    fireEvent.change(input, { target: { value: "" } });
+    expect(action()).toBeDisabled();
+    fireEvent.change(input, { target: { value: "example.com" } });
+    expect(action()).toHaveTextContent("重新采集");
+    fireEvent.click(screen.getByRole("button", { name: "重置工作区" }));
+    expect(input).toHaveAttribute("readonly");
+    expect(action()).toBeDisabled();
+    await screen.findByText("等待首次发现");
+    expect(input).not.toHaveAttribute("readonly");
+    fireEvent.change(input, { target: { value: "example.com" } });
+    expect(action()).toHaveTextContent("开始采集");
+  });
+
   it("启动时忽略上一版保存的任务，历史仍可打开", async () => {
     localStorage.setItem("castorice.lastScan", task.id);
     render(<App />);
@@ -188,7 +409,96 @@ describe("重置工作区", () => {
     );
     expect(screen.getByText("等待首次发现")).toBeInTheDocument();
     expect(mockAPI).not.toHaveBeenCalledWith("/scans/saved");
+    expect(screen.queryByRole("button", { name: "就绪" })).toBeNull();
+    expect(
+      document.querySelector(".analysis-status .disclosure-arrow"),
+    ).toBeNull();
     await openHistory();
+  });
+
+  it("运行记录与时间卡片使用当前历史任务的数据，点击整行复制该页面地址", async () => {
+    const original = mockAPI.getMockImplementation()!;
+    const url = "https://example.com/guide";
+    const saved = {
+      ...task,
+      end_reason: "completed",
+      ended_at: "2026-10-27T00:00:10Z",
+      current_page: url,
+      main_status: 200,
+      favicons: ["cG5n"],
+      current_favicon: 1,
+      pages: [{ url, status: "visited", visits: 3, favicon: 1 }],
+      summary: {
+        responded: 2,
+        connection_failed: 0,
+        timed_out: 0,
+        http_error: 0,
+        unfinished: 0,
+        visited_pages: 1,
+        failed_pages: 0,
+        blocked_pages: 0,
+        pending_pages: 0,
+      },
+    };
+    mockAPI.mockImplementation((path: string, ...args: unknown[]) => {
+      if (path.startsWith("/scans/history?"))
+        return Promise.resolve({ items: [saved], total: 1, finished_count: 1 });
+      if (path === "/scans/saved") return Promise.resolve(saved);
+      return original(path, ...args);
+    });
+    vi.mocked(copy).mockResolvedValue(undefined);
+    render(<App />);
+    await screen.findByText("等待首次发现");
+    await openHistory();
+    expect(screen.getByRole("tab", { name: "运行记录" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByRole("tab", { name: "帮助" })).toBeNull();
+    expect(document.querySelectorAll(".analysis-metric")).toHaveLength(5);
+    expect(document.querySelector(".current-page img")).toHaveAttribute(
+      "src",
+      "data:image/png;base64,cG5n",
+    );
+    expect(screen.getByText("HTTP 200")).toBeVisible();
+    const status = screen.getByRole("button", { name: "扫描完成" });
+    fireEvent.pointerDown(status);
+    expect(document.querySelector(".workspace")).toHaveAttribute(
+      "data-mobile-panel",
+      "analysis",
+    );
+    expect(status).toHaveAttribute("aria-expanded", "false");
+    expect(status.querySelector(".disclosure-arrow")).toBeInTheDocument();
+    fireEvent.click(status);
+    const times = await screen.findByRole("region", { name: "采集时间详情" });
+    expect(status).toHaveAttribute("aria-expanded", "true");
+    expect(status).toHaveAttribute("aria-controls", times.id);
+    expect(times).toHaveTextContent(date(saved.started_at));
+    expect(times).toHaveTextContent(date(saved.ended_at));
+    fireEvent.click(status);
+    expect(status).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(status);
+    fireEvent.keyDown(times, { key: "Escape" });
+    expect(status).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(await screen.findByRole("tab", { name: /已访问页面/ }));
+    const button = await screen.findByRole("button", {
+      name: "复制页面链接 " + url,
+    });
+    const row = button.closest("tr")!;
+    expect(row.querySelector("img")).toHaveAttribute(
+      "src",
+      "data:image/png;base64,cG5n",
+    );
+    fireEvent.click(within(row).getByText("3"));
+    expect(copy).toHaveBeenCalledExactlyOnceWith(url);
+    expect(await screen.findByText("页面链接已复制")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+    expect(screen.getByRole("region", { name: "帮助" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+    expect(screen.getByRole("tab", { name: /已访问页面/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("从已打开的页面筛选超时资源，仍能看到响应状态码", async () => {
@@ -308,8 +618,13 @@ describe("重置工作区", () => {
     expect(screen.queryByText(/结果来源：/)).not.toBeInTheDocument();
   });
 
-  it("查看历史时仍可停止后台采集任务", async () => {
-    const live = { ...task, id: "live", status: "running" };
+  it("查看历史时网址栏始终显示活动任务，支持返回和停止", async () => {
+    const live = {
+      ...task,
+      id: "live",
+      target_url: "live.example",
+      status: "running",
+    };
     const original = mockAPI.getMockImplementation()!;
     mockAPI.mockImplementation((path: string, ...args: unknown[]) =>
       path.startsWith("/scans/history?")
@@ -322,29 +637,78 @@ describe("重置工作区", () => {
     );
     render(<App />);
     await screen.findByRole("button", { name: "停止采集" });
-    expect(screen.getByRole("textbox", { name: "要分析的网站" })).toHaveValue(
-      "",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "扫描历史" }));
-    const buttons = await screen.findAllByRole("button", {
-      name: "打开历史 example.com",
+    const input = screen.getByRole("textbox", { name: "要分析的网站" });
+    const field = within(input.closest<HTMLElement>(".scan-address")!);
+    const back = () => field.getByRole("button", { name: "返回运行中的采集" });
+    expect(input).toHaveValue("live.example");
+    fireEvent.click(back());
+    await screen.findByText("正在采集");
+    expect(screen.queryByText("返回运行中的采集")).toBeNull();
+    const progress = field.getByRole("progressbar", { name: "采集进行中" });
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    const old = FakeEventSource.instances.at(-1)!;
+    await openHistory();
+    expect(old.close).toHaveBeenCalledOnce();
+    old.listener?.({ data: JSON.stringify(live) });
+    expect(screen.getByText("扫描完成")).toBeInTheDocument();
+    expect(input).toHaveAttribute("readonly");
+    expect(input).toHaveValue("live.example");
+    expect(screen.queryByText(/另一个任务正在采集|有任务正在采集/)).toBeNull();
+    expect(progress).toBeInTheDocument();
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => "ignored.example" },
     });
-    fireEvent.click(buttons[1]);
-    await screen.findByRole("button", { name: "返回正在采集" });
+    expect(input).toHaveValue("live.example");
+    fireEvent.click(back());
+    await screen.findByText("正在采集");
+    expect(screen.queryByText("返回运行中的采集")).toBeNull();
+    expect(input).toHaveValue("live.example");
+    await openHistory();
+    expect(back()).toBeEnabled();
     expect(screen.getByRole("button", { name: "重置工作区" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "停止采集" }));
     await waitFor(() =>
       expect(mockAPI).toHaveBeenCalledWith("/scans/live/stop", "POST"),
     );
   });
-  it("清空结果、计数与筛选，忽略旧事件，刷新后仍为空且可打开保留的历史", async () => {
+  it("打开已结束历史时直接保留结束原因，即使结果读取较慢也不插入实时补取提示", async () => {
+    const saved = { ...task, end_reason: "completed" };
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const original = mockAPI.getMockImplementation()!;
+    mockAPI.mockImplementation(async (path: string, ...args: unknown[]) => {
+      if (path.startsWith("/scans/history?"))
+        return { items: [saved], total: 1, finished_count: 1 };
+      if (path === "/scans/saved") return saved;
+      if (path.endsWith("/domains")) await wait;
+      return original(path, ...args);
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "扫描历史" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "打开历史 example.com" }),
+    );
+    await screen.findByText("完成当前扫描队列");
+    await waitFor(() =>
+      expect(
+        mockAPI.mock.calls.some(([path]) => path.endsWith("/domains")),
+      ).toBe(true),
+    );
+    expect(screen.queryByText(/正在补取/)).toBeNull();
+    expect(FakeEventSource.instances).toHaveLength(0);
+    await act(async () => release());
+    await screen.findByRole("button", { name: "example.com" });
+    expect(screen.getByText("完成当前扫描队列")).toBeInTheDocument();
+  });
+  it("清空结果、计数与筛选，刷新后仍为空且可打开保留的历史", async () => {
     const view = render(<App />);
     await openHistory();
     fireEvent.click(screen.getByRole("button", { name: "搜索域名" }));
     fireEvent.change(screen.getByRole("textbox", { name: "搜索域名" }), {
       target: { value: "missing" },
     });
-    const old = FakeEventSource.instances.at(-1)!;
     fireEvent.click(screen.getByRole("button", { name: "重置工作区" }));
     await screen.findByText("等待首次发现");
     expect(screen.getByRole("textbox", { name: "要分析的网站" })).toHaveValue(
@@ -354,8 +718,6 @@ describe("重置工作区", () => {
     fireEvent.click(screen.getByRole("button", { name: "搜索域名" }));
     expect(screen.getByRole("textbox", { name: "搜索域名" })).toHaveValue("");
     expect(screen.getByRole("tab", { name: "网络请求" })).toBeInTheDocument();
-    expect(old.close).toHaveBeenCalledOnce();
-    old.listener?.({ data: JSON.stringify(task) });
     expect(
       screen.getByRole("button", { name: "预览与导出规则" }),
     ).toBeDisabled();
@@ -439,7 +801,9 @@ describe("重置工作区", () => {
       target: { value: "temporary" },
     });
     fireEvent.click(screen.getByRole("button", { name: "重置工作区" }));
-    expect(screen.queryByRole("textbox", { name: "搜索域名" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "搜索域名" })).toBeNull(),
+    );
     fireEvent.click(screen.getByRole("button", { name: "搜索域名" }));
     expect(screen.getByRole("textbox", { name: "搜索域名" })).toHaveValue("");
     expect(screen.getByText("等待首次发现")).toBeInTheDocument();
@@ -448,15 +812,16 @@ describe("重置工作区", () => {
 
 it("清理粘贴地址并保留实际连接协议和端口", async () => {
   const original = mockAPI.getMockImplementation()!;
+  const saved = {
+    ...task,
+    target_url: "example.com",
+    target_scheme: "http",
+    target_port: "8080",
+  };
   mockAPI.mockImplementation(
     (path: string, method?: string, ...args: unknown[]) =>
-      path === "/scans" && method === "POST"
-        ? Promise.resolve({
-            ...task,
-            target_url: "example.com",
-            target_scheme: "http",
-            target_port: "8080",
-          })
+      (path === "/scans" && method === "POST") || path === "/scans/saved"
+        ? Promise.resolve(saved)
         : original(path, method, ...args),
   );
   render(<App />);
@@ -467,11 +832,84 @@ it("清理粘贴地址并保留实际连接协议和端口", async () => {
   await screen.findByText("已自动清除前缀、路径或参数");
   expect(input).toHaveValue("example.com");
   fireEvent.submit(input);
-  await waitFor(() =>
-    expect(mockAPI).toHaveBeenCalledWith("/scans", "POST", {
+  await screen.findByRole("button", { name: "重新采集" });
+  fireEvent.change(input, { target: { value: "http://example.com:8081" } });
+  expect(screen.getByRole("button", { name: "开始采集" })).toBeEnabled();
+  fireEvent.change(input, { target: { value: "example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: "重新采集" }));
+  const scan = [
+    "/scans",
+    "POST",
+    {
       url: "http://example.com:8080/",
       options: defaultSettings.scan,
       root_only: true,
+    },
+  ];
+  await waitFor(() =>
+    expect(
+      mockAPI.mock.calls.filter(
+        ([path, method]) => path === "/scans" && method === "POST",
+      ),
+    ).toEqual([scan, scan]),
+  );
+});
+
+it("主界面按顺序记住最后选择的扫描模式，重启保留模式和空白工作区", async () => {
+  const original = mockAPI.getMockImplementation()!;
+  const writes: string[] = [];
+  let release: () => void;
+  const first = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  mockAPI.mockImplementation(
+    async (path: string, method?: string, body?: { mode: string }) => {
+      if (path === "/settings/scan-mode") {
+        expect(method).toBe("PUT");
+        writes.push(body!.mode);
+        if (writes.length === 1) await first;
+        return body;
+      }
+      if (path === "/settings" && writes.length) {
+        return {
+          ...defaultSettings,
+          scan: { ...defaultSettings.scan, mode: writes.at(-1) },
+        };
+      }
+      return original(path, method, body);
+    },
+  );
+  const view = render(<App />);
+  expect(await screen.findByRole("radio", { name: "快速" })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "深度" }));
+  fireEvent.click(screen.getByRole("radio", { name: "自行交互" }));
+  expect(screen.getByRole("radio", { name: "自行交互" })).toBeChecked();
+  await waitFor(() => expect(writes).toEqual(["explore"]));
+  release!();
+  await waitFor(() => expect(writes).toEqual(["explore", "interactive"]));
+  expect(mockAPI).not.toHaveBeenCalledWith(
+    "/settings",
+    "PUT",
+    expect.anything(),
+  );
+  view.unmount();
+  render(<App />);
+  expect(await screen.findByRole("radio", { name: "自行交互" })).toBeChecked();
+  expect(screen.getByRole("textbox", { name: "要分析的网站" })).toHaveValue("");
+  expect(screen.getByRole("button", { name: "开始采集" })).toBeDisabled();
+});
+
+it("保存模式失败时给出提示，仍能切换并再次保存", async () => {
+  render(<App />);
+  const deep = await screen.findByRole("radio", { name: "深度" });
+  mockAPI.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(deep);
+  expect(await screen.findByText(/扫描模式未能保存/)).toBeInTheDocument();
+  expect(deep).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "快速" }));
+  await waitFor(() =>
+    expect(mockAPI).toHaveBeenCalledWith("/settings/scan-mode", "PUT", {
+      mode: "quick",
     }),
   );
 });
@@ -556,6 +994,44 @@ describe("软件设置分区", () => {
     return { dialog, panel, click };
   }
 
+  it("窗口内重开设置保留展开项和主题子项，重启后全部收起", async () => {
+    const app = render(<App />);
+    const initial = await openSettings();
+    expect(
+      initial.dialog.querySelectorAll('.settings-toggle[aria-expanded="true"]'),
+    ).toHaveLength(0);
+    initial.click("语言");
+    initial.click("主题风格");
+    initial.click("主题色彩");
+    initial.click("取消");
+    const again = await openSettings();
+    for (const name of ["语言", "主题风格", "主题色彩"])
+      expect(again.panel.getByRole("button", { name })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+    expect(
+      again.panel.getByRole("button", { name: "显示模式" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    again.click("语言");
+    again.click("关闭设置");
+    expect(
+      (await openSettings()).panel.getByRole("button", { name: "语言" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    app.unmount();
+    render(<App />);
+    const restarted = await openSettings();
+    expect(
+      restarted.dialog.querySelectorAll(
+        '.settings-toggle[aria-expanded="true"]',
+      ),
+    ).toHaveLength(0);
+    restarted.click("主题风格");
+    expect(
+      restarted.panel.getByRole("button", { name: "主题色彩" }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("折叠保留草稿，保存时展开有错误的分区", async () => {
     render(<App />);
     const { panel, click } = await openSettings();
@@ -614,6 +1090,12 @@ describe("软件设置分区", () => {
     render(<App />);
     const { dialog, panel, click } = await openSettings();
     click("主题风格");
+    expect(panel.getByRole("button", { name: "显示模式" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    click("显示模式");
+    click("主题色彩");
     const swatches = panel.getByRole("radiogroup", { name: "主题色彩" });
     expect(within(swatches).getAllByRole("radio")).toHaveLength(10);
     expect(panel.getByRole("radio", { name: "鸢尾紫" })).toBeChecked();
@@ -630,7 +1112,13 @@ describe("软件设置分区", () => {
       expect.anything(),
     );
     const next = await openSettings();
-    next.click("主题风格");
+    expect(
+      next.panel.getByRole("button", { name: "主题风格" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      next.panel.getByRole("button", { name: "主题色彩" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    next.click("主题色彩");
     expect(next.panel.getByRole("radio", { name: "浅色" })).toBeChecked();
     expect(next.panel.getByRole("radio", { name: "鸢尾紫" })).toBeChecked();
     fireEvent.click(next.panel.getByRole("radio", { name: "跟随系统" }));
@@ -650,6 +1138,10 @@ describe("软件设置分区", () => {
   it("清理会话不提交设置，项目链接在新窗口打开", async () => {
     render(<App />);
     const { panel, click } = await openSettings();
+    expect(panel.getByRole("link", { name: "MIT 许可证" })).toHaveAttribute(
+      "href",
+      "https://opensource.org/license/mit",
+    );
     const project = panel.getByRole("link", { name: "GitHub 项目" });
     expect(project).toHaveAttribute(
       "href",
@@ -692,9 +1184,11 @@ it("开源规则库在同一弹窗内展开设置，软件设置没有规则库�
   fireEvent.click(screen.getByRole("button", { name: "开源规则库" }));
   const library = await screen.findByRole("dialog", { name: "开源规则库" });
   const panel = within(library);
-  fireEvent.click(panel.getByRole("button", { name: "收起规则库设置" }));
+  const toggle = panel.getByRole("button", { name: "收起规则库设置" });
+  fireEvent.click(toggle);
   expect(panel.queryByRole("button", { name: "清理规则库" })).toBeNull();
-  fireEvent.click(panel.getByRole("button", { name: "展开规则库设置" }));
+  expect(toggle).toHaveAccessibleName("展开规则库设置");
+  fireEvent.click(toggle);
   expect(
     panel.getByRole("complementary", { name: "规则库设置" }),
   ).toContainElement(panel.getByRole("button", { name: "清理规则库" }));

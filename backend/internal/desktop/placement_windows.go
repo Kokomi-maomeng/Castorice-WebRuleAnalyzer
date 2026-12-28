@@ -174,7 +174,7 @@ func (f *windowsFrame) fitWindow(r windowRect) {
 		Monitor: windows.UTF16ToString(area.Device[:]),
 		X:       r.Left - area.Work.Left,
 		Y:       r.Top - area.Work.Top,
-		Width:   r.Right - r.Left,
+		Width:   max(f.minimumWidth, r.Right-r.Left),
 		Height:  r.Bottom - r.Top,
 	}
 	next := state.bounds(area)

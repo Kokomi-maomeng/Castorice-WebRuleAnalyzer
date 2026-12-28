@@ -147,22 +147,10 @@
   gap: 2px;
 }
 
-.rule-settings-toggle.MuiIconButton-root {
-  display: inline-grid;
+.rule-settings-toggle.MuiButton-root {
   margin-inline-start: auto;
-}
-
-.rule-settings-toggle > svg {
-  grid-area: 1 / 1;
-  transition:
-    opacity var(--motion-quick) var(--motion-ease),
-    transform var(--motion-quick) var(--motion-ease);
-}
-
-.rule-settings-toggle[aria-expanded="true"] .rule-settings-gear,
-.rule-settings-toggle[aria-expanded="false"] .rule-settings-arrow {
-  opacity: 0;
-  transform: rotate(-24deg) scale(0.8);
+  padding-inline: 8px;
+  max-width: 100%;
 }
 
 .rule-reader {
@@ -259,6 +247,12 @@
   padding: 10px 10px 6px;
   align-items: center;
   gap: 4px;
+}
+.library-settings-header:lang(en) {
+  flex-wrap: wrap;
+}
+.library-settings-header:lang(en) > .MuiTypography-root {
+  flex-basis: 100%;
 }
 .library-settings-header .MuiButton-root {
   padding-inline: 6px;

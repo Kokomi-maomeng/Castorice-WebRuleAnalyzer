@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import ScanModeSelect from "./ScanModeSelect";
 import { invalidScanField } from "./ScanNumberFields";
 import ContextHelp from "./ContextHelp";
@@ -8,6 +9,7 @@ import {
   CircularProgress,
   Fade,
   InputAdornment,
+  LinearProgress,
   Paper,
   Stack,
   TextField,
@@ -15,6 +17,7 @@ import {
 } from "@mui/material";
 import {
   ArrowForwardRounded,
+  KeyboardReturnRounded,
   LinkRounded,
   PauseRounded,
   PlayArrowRounded,
@@ -30,6 +33,7 @@ interface Props {
   addressIssue: string;
   addressNotice: string;
   showingEarlierResult: boolean;
+  repeat: boolean;
   historyTarget?: string;
   browserAvailable: boolean;
   setURL: (v: string) => void;
@@ -37,6 +41,8 @@ interface Props {
   options: ScanOptions;
   setMode: (mode: ScanOptions["mode"]) => void;
   running: boolean;
+  onReturn?: () => void;
+  resetting: boolean;
   busy: boolean;
   interactiveTask?: ScanTask;
   recordingPending: boolean;
@@ -48,12 +54,19 @@ interface Props {
 export default function ScanControls(p: Props) {
   const invalid = invalidScanField(p.options);
   const canStart =
-    !p.running && !p.busy && p.browserAvailable && p.url.trim() && !invalid;
+    !p.running &&
+    !p.busy &&
+    !p.resetting &&
+    p.browserAvailable &&
+    p.url.trim() &&
+    !invalid;
+  const readOnly = p.running || p.busy || p.resetting;
 
   return (
     <Paper
       component="section"
       className="scan-controls"
+      data-resetting={p.resetting}
       sx={{ p: 1.25, border: 1, borderColor: "divider", flexShrink: 0 }}
     >
       <Box
@@ -70,25 +83,37 @@ export default function ScanControls(p: Props) {
           disabled={p.running || p.busy}
           canShowBrowser={p.canShowBrowser}
         />
-        <Box className="scan-address">
+        <Box className="scan-address" data-running={p.running}>
           <TextField
             fullWidth
-            label="要分析的网站"
+            label={tr("要分析的网站")}
             value={p.url}
             error={!!p.addressIssue}
-            disabled={p.running}
+            sx={
+              p.running
+                ? {
+                    "& .MuiInputLabel-root, & .MuiOutlinedInput-root": {
+                      color: "primary.main",
+                    },
+                    "& .MuiOutlinedInput-root": {
+                      bgcolor: "action.hover",
+                      "& .MuiOutlinedInput-notchedOutline": {
+                        borderColor: "primary.main",
+                      },
+                    },
+                  }
+                : undefined
+            }
             onChange={(e) => p.setURL(e.target.value)}
             onBlur={(e) => {
-              if (!p.busy && !p.running && !p.addressIssue)
-                p.onNormalize(e.target.value);
+              if (!readOnly && !p.addressIssue) p.onNormalize(e.target.value);
             }}
             onKeyDown={(e) => {
               if (
                 e.key === "Enter" &&
                 !e.nativeEvent.isComposing &&
                 !p.url.trim() &&
-                !p.running &&
-                !p.busy
+                !readOnly
               ) {
                 e.preventDefault();
                 p.onReset();
@@ -103,7 +128,7 @@ export default function ScanControls(p: Props) {
                 onPaste: (e: ClipboardEvent<HTMLInputElement>) => {
                   const input = e.currentTarget;
                   if (
-                    p.busy ||
+                    readOnly ||
                     input.selectionStart !== 0 ||
                     input.selectionEnd !== input.value.length
                   )
@@ -116,25 +141,45 @@ export default function ScanControls(p: Props) {
                 },
               },
               input: {
-                readOnly: p.busy,
+                readOnly,
                 startAdornment: (
                   <InputAdornment position="start">
                     <LinkRounded color="primary" />
                   </InputAdornment>
                 ),
-                endAdornment: p.addressIssue && (
+                endAdornment: p.onReturn ? (
                   <InputAdornment position="end">
-                    <ContextHelp label="查看地址问题" error>
-                      {tipText(p.addressIssue)}
-                      {p.showingEarlierResult && (
-                        <div>下方仍显示上次采集结果</div>
-                      )}
-                    </ContextHelp>
+                    <Button
+                      className="scan-return"
+                      size="small"
+                      type="button"
+                      startIcon={<KeyboardReturnRounded />}
+                      onClick={p.onReturn}
+                    >
+                      {tr("返回运行中的采集")}
+                    </Button>
                   </InputAdornment>
+                ) : (
+                  p.addressIssue && (
+                    <InputAdornment position="end">
+                      <ContextHelp label={tr("查看地址问题")} error>
+                        {tipText(p.addressIssue)}
+                        {p.showingEarlierResult && (
+                          <div>{tr("下方仍显示上次采集结果")}</div>
+                        )}
+                      </ContextHelp>
+                    </InputAdornment>
+                  )
                 ),
               },
             }}
           />
+          {p.running && (
+            <LinearProgress
+              className="scan-progress"
+              aria-label={tr("采集进行中")}
+            />
+          )}
           <Box aria-live="polite" className="sr-only">
             {p.addressIssue}
           </Box>
@@ -158,7 +203,7 @@ export default function ScanControls(p: Props) {
               onClick={p.onStop}
               disabled={p.busy}
             >
-              停止采集
+              {tr("停止采集")}
             </Button>
           ) : (
             <Button
@@ -173,15 +218,16 @@ export default function ScanControls(p: Props) {
               }
               disabled={!canStart}
             >
-              开始采集
+              {p.repeat ? tr("重新采集") : tr("开始采集")}
             </Button>
           )}
           <Button
+            className="scan-reset"
             startIcon={<RestartAltRounded />}
             onClick={() => p.onReset()}
             disabled={p.running || p.busy}
           >
-            重置工作区
+            {tr("重置工作区")}
           </Button>
         </Stack>
       </Box>
@@ -198,12 +244,14 @@ export default function ScanControls(p: Props) {
           color="text.secondary"
           sx={{ mt: 0.75, overflowWrap: "anywhere" }}
         >
-          历史域名 {p.historyTarget}。原地址已脱敏，重新采集时请填写域名
+          {tr("历史域名 ")}
+          {p.historyTarget}
+          {tr("。原地址已脱敏，重新采集时请填写域名")}
         </Typography>
       )}
       {invalid && (
         <Typography variant="body2" color="error">
-          请在软件设置中修正「{invalid}」
+          {tr("请在软件设置中修正「{0}」", invalid)}
         </Typography>
       )}
     </Paper>
@@ -242,22 +290,25 @@ function InteractiveControls({
         disabled={busy || !remaining}
         onClick={() => onChange(!paused)}
       >
-        {paused ? "继续记录" : "暂停记录"}
+        {paused ? tr("继续记录") : tr("暂停记录")}
       </Button>
       {paused && (
         <Typography variant="body2" color="text.secondary" role="status">
-          记录已暂停，浏览器和登录状态保留
+          {tr("记录已暂停，浏览器和登录状态保留")}
         </Typography>
       )}
       <Typography variant="body2" color="text.secondary" role="timer">
-        剩余 {remaining} 秒
+        {tr("剩余 ")}
+        {remaining}
+        {tr(" 秒")}
       </Typography>
       <Typography
         variant="body2"
         color="text.secondary"
         sx={{ fontVariantNumeric: "tabular-nums" }}
       >
-        页面计数 {task.pages?.length ?? 0} / {task.options.max_pages}
+        {tr("页面计数 ")}
+        {task.pages?.length ?? 0} / {task.options.max_pages}
       </Typography>
     </Stack>
   );

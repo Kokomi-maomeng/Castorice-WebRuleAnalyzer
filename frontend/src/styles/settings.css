@@ -122,7 +122,6 @@
   font-size: 0.9rem;
 }
 .settings-body .settings-toggle > svg:first-child {
-  color: var(--settings-muted);
   font-size: 1.25rem;
 }
 .scan-grid {
@@ -367,25 +366,43 @@
 }
 .settings-version,
 .settings-version .MuiLink-root {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  white-space: nowrap;
+  gap: 4px;
+  border-radius: 999px;
 }
 .settings-version {
   margin-right: auto;
-  gap: 14px;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--settings-outline);
+  background: color-mix(in srgb, var(--app-primary) 4%, transparent);
+}
+.settings-version .settings-identity {
+  font-weight: 700;
+  font-size: 0.8125rem;
+  margin-inline: 10px 6px;
 }
 .settings-version .MuiLink-root {
-  min-height: 32px;
+  min-height: 34px;
+  padding-inline: 9px;
   font-weight: 600;
+  transition:
+    background-color var(--motion-quick) var(--motion-ease),
+    transform var(--motion-quick) var(--motion-ease);
 }
-@container application (max-width: 620px) {
-  .software-settings-dialog .MuiDialog-paper {
-    --settings-pad: 14px;
-    --settings-gap: 8px;
-    border-radius: 18px;
+.settings-version .MuiLink-root:hover,
+.settings-version .MuiLink-root:focus-visible {
+  background-color: color-mix(in srgb, var(--app-primary) 12%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-version .MuiLink-root:active {
+    transform: scale(0.96);
   }
-  .settings-version .MuiTypography-caption span {
+}
+@container application (max-width: 815px) {
+  .settings-version .MuiLink-root svg:last-child {
     display: none;
   }
   .software-settings-dialog .MuiDialogActions-root .MuiButton-root {
@@ -393,17 +410,49 @@
     min-width: 0;
   }
 }
-@container application (max-width: 410px) {
-  .settings-version .MuiLink-root span,
-  .settings-version .MuiLink-root svg:last-child {
+@container application (max-width: 745px) {
+  .settings-version .settings-identity span {
     display: none;
   }
-  .settings-version {
-    gap: 4px;
+}
+@container application (max-width: 620px) {
+  .software-settings-dialog .MuiDialog-paper {
+    --settings-pad: 14px;
+    --settings-gap: 8px;
+    border-radius: 18px;
+  }
+  .software-settings-dialog .MuiDialogActions-root {
+    gap: 6px;
+  }
+}
+@container application (max-width: 562px) {
+  .settings-version .MuiLink-root span {
+    display: none;
   }
   .settings-version .MuiLink-root {
     width: 34px;
+    padding: 0;
     justify-content: center;
+  }
+  .settings-version .settings-identity {
+    margin-inline: 6px 2px;
+  }
+}
+@container application (max-width: 390px) {
+  .software-settings-dialog .MuiDialogActions-root {
+    gap: 3px;
+    padding-inline: 8px;
+    flex-wrap: wrap;
+  }
+  .software-settings-dialog .MuiDialogActions-root .MuiButton-root {
+    padding-inline: 7px;
+  }
+  .settings-version {
+    gap: 0;
+  }
+  .settings-version .MuiLink-root {
+    width: 30px;
+    min-height: 30px;
   }
 }
 @container settings (max-width: 640px) {

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { verifyModes, verifyPageFind, verifyResponsive, verifyRuleLibrary, verifySettings } from './verify-responsive.mjs';
+import { verifyEmptyWorkspace, verifyModes, verifyPageFind, verifyResponsive, verifyRuleLibrary, verifySettings, verifyWheelZoom } from './verify-responsive.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
@@ -71,6 +71,42 @@ async function waitFor(fn, message, timeout = 20000) {
   throw new Error(message);
 }
 
+async function verifyScanTimes(page, task) {
+  const trigger = page.getByRole('button', { name: '扫描完成', exact: true });
+  const card = page.getByRole('region', { name: '采集时间详情' });
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  await trigger.click();
+  await card.waitFor();
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await card.locator('time').evaluateAll(list => list.map(item => item.dateTime)),
+    [task.started_at, task.ended_at]);
+  const [button, panel] = await Promise.all([trigger.boundingBox(), card.boundingBox()]);
+  assert(panel.y >= button.y + button.height && panel.y < button.y + button.height + 10);
+  assert(Math.abs(panel.x + panel.width / 2 - button.x - button.width / 2) < 2);
+  await trigger.click();
+  await card.waitFor({ state: 'hidden' });
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Sample both rows during entry, when a scale/translate animation would
+  // displace the second timestamp even if the settled position looks correct.
+  const frames = await trigger.evaluate(async button => {
+    const positions = [];
+    button.click();
+    const start = performance.now();
+    do {
+      await new Promise(requestAnimationFrame);
+      const rows = document.querySelectorAll('#scan-times dd');
+      if (rows.length === 2) positions.push(Array.from(rows, row => row.getBoundingClientRect().top));
+    } while (performance.now() - start < 330);
+    return positions;
+  });
+  assert(frames.length > 1 && frames.every(row => row.every((y, i) => Math.abs(y - frames[0][i]) < 0.5)),
+    'Time rows must stay still while the card opens');
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'hidden' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+}
+
 async function verifyHistoryLayout(page, baseTask) {
   const route = /\/api\/scans\/history\?/;
   const rows = Array.from({ length: 67 }, (_, i) => ({
@@ -105,11 +141,16 @@ async function verifyHistoryLayout(page, baseTask) {
     assert(await dialog.getByRole('button', { name: '打开历史 entry-1.example.com' }).evaluate(e => e === document.activeElement));
     await page.keyboard.press('Home');
     assert(await first.evaluate(e => e === document.activeElement));
+    const removeHistory = dialog.locator('.history-toolbar button');
+    assert.equal(await removeHistory.innerText(), '删除所有记录');
     await first.click({ modifiers: ['Control'] });
+    assert.equal(await removeHistory.innerText(), '删除所选(1)');
     await dialog.getByRole('button', { name: '打开历史 entry-4.example.com' }).click({ modifiers: ['Shift'] });
     assert.equal(await dialog.locator('.history-content input:checked').count(), 5, 'Shift includes every visible record in the range');
+    assert.equal(await removeHistory.innerText(), '删除所选(5)');
     await page.keyboard.press('Control+a');
     assert.equal(await dialog.locator('.history-content input:checked').count(), 30, 'Ctrl+A selects the current history page');
+    assert.equal(await removeHistory.innerText(), '删除所选(30)');
     assert(await first.evaluate(row => {
       const badge = row.querySelector('.MuiChip-root');
       const badgeRect = badge.getBoundingClientRect();
@@ -146,6 +187,7 @@ async function verifyHistoryLayout(page, baseTask) {
     await next.click();
     await footer.getByText('31–60 / 67').waitFor();
     await dialog.getByText('entry-30.example.com', { exact: true }).waitFor();
+    assert.equal(await removeHistory.innerText(), '删除所选(30)');
     assert.equal(await list.evaluate(node => node.scrollTop), 0);
     await dialog.getByRole('button', { name: '关闭历史' }).click();
     await dialog.waitFor({ state: 'hidden' });
@@ -155,20 +197,128 @@ async function verifyHistoryLayout(page, baseTask) {
   }
 }
 
+async function expandScanOptions(page) {
+  const options = page.getByRole('dialog', { name: '软件设置' }).getByRole('button', { name: '扫描配置', exact: true });
+  if (await options.getAttribute('aria-expanded') !== 'true') await options.click();
+}
+
+async function verifyLiveHistory(page, fixturePort, screenshots) {
+  const button = name => page.getByRole('button', { name, exact: true });
+  const target = page.getByRole('textbox', { name: '要分析的网站' });
+  const field = page.locator('.scan-address');
+  const progress = field.getByRole('progressbar', { name: '采集进行中' });
+  const back = field.getByRole('button', { name: '返回运行中的采集' });
+  const settings = await request('/settings');
+  async function observation(seconds, quiet) {
+    await button('软件设置').click();
+    const dialog = page.getByRole('dialog', { name: '软件设置' });
+    await expandScanOptions(page);
+    await dialog.getByRole('textbox', { name: '每页最长观察 / 秒' }).fill(String(seconds));
+    await dialog.getByRole('textbox', { name: '静默等待 / 毫秒' }).fill(String(quiet));
+    await button('保存设置').click();
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  const history = async () => {
+    await button('扫描历史').click();
+    const dialog = page.getByRole('dialog', { name: '扫描历史' });
+    await dialog.getByRole('button', { name: '打开历史 scan.test', exact: true }).first().click();
+    await dialog.waitFor({ state: 'hidden' });
+    await back.waitFor();
+    assert.equal(await target.inputValue(), 'api.scan.test');
+    assert.equal(await page.getByText('另一个任务正在采集').count(), 0);
+    assert(await progress.isVisible());
+  };
+  await observation(30, 30000);
+  await target.fill(`http://api.scan.test:${fixturePort}`);
+  await button('开始采集').click();
+  await progress.waitFor();
+  await page.locator('.analysis-status').getByText('正在采集').waitFor();
+  const top = (await page.locator('.workspace').boundingBox()).y;
+  await history();
+  assert.equal((await page.locator('.workspace').boundingBox()).y, top);
+  const widths = [1220, 851, 560, 491, 390, 320, 256];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 740 });
+    const [input, action, frame, line] = await Promise.all([target, back, field, progress].map(el => el.boundingBox()));
+    assert(input.width > 24 && input.x + input.width <= action.x + 1, 'Input and return button overlap at ' + width);
+    assert(action.x + action.width <= frame.x + frame.width && action.y >= frame.y &&
+      action.y + action.height <= frame.y + frame.height, 'Return button outside address at ' + width);
+    assert(line.y + line.height <= frame.y + frame.height + 1 && line.y >= frame.y + frame.height - 5);
+    if (screenshots && [1220, 491, 320].includes(width))
+      await page.screenshot({ path: path.join(screenshots, 'live-history-' + width + '.png') });
+  }
+  await page.setViewportSize({ width: 1220, height: 800 });
+  await back.click();
+  await back.waitFor({ state: 'hidden' });
+  await page.locator('.analysis-status').getByText('正在采集').waitFor();
+  assert(await progress.isVisible() && await button('停止采集').isEnabled());
+  await history();
+  await button('停止采集').click();
+  await progress.waitFor({ state: 'hidden' });
+  assert.equal(await target.inputValue(), 'scan.test');
+  assert(await button('重新采集').isEnabled() && !await back.count());
+  await observation(settings.scan.observe_seconds, settings.scan.quiet_millis);
+  await button('重置工作区').click();
+  await page.getByText('等待首次发现').waitFor();
+  return widths;
+}
+
+async function verifyLanguage(page, browser) {
+  const button = name => page.getByRole('button', { name, exact: true });
+  const choose = name => page.getByRole('radio', { name, exact: true }).check();
+  const settings = page.getByRole('dialog');
+  const close = async name => {
+    await button(name).click();
+    await settings.waitFor({ state: 'hidden' });
+  };
+  assert.equal((await request('/settings')).language, 'system');
+  const other = await browser.newPage({locale:'fr-FR'});
+  try {
+    await other.goto(base);
+    await other.getByRole('button', {name:'Start scan', exact:true}).waitFor();
+    assert.equal(await other.locator('html').getAttribute('lang'),'en');
+  } finally {
+    await other.close();
+  }
+  await button('软件设置').click();
+  await button('语言').click();
+  assert(await page.getByRole('radio', {name:'跟随系统', exact:true}).isChecked());
+  await choose('English');
+  await close('Cancel');
+  assert.equal((await request('/settings')).language, 'system');
+  await button('软件设置').click();
+  assert.equal(await button('语言').getAttribute('aria-expanded'),'true');
+  await choose('English');
+  await close('Save settings');
+  await page.reload();
+  await button('Settings').click();
+  assert.equal(await button('Language').getAttribute('aria-expanded'),'false');
+  await button('Language').click();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert(await page.getByRole('radio', {name:'English', exact:true}).isChecked());
+  await choose('Follow system');
+  await button('语言').click();
+  await close('保存设置');
+  await button('软件设置').waitFor();
+  assert.equal((await request('/settings')).language, 'system');
+}
+
 async function verify(name, fixturePort) {
   const [engine, options] = browserOptions[name];
   const browser = await engine.launch({ ...options, headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 1220, height: 800 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1220, height: 800 }, reducedMotion: 'reduce' });
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.goto(base);
     const target = page.getByRole('textbox', { name: '要分析的网站' });
     await target.waitFor();
     assert.equal(await target.inputValue(), '', 'Blank workspace');
+    await verifyLanguage(page, browser);
     assert.equal(await page.getByText(/从站点首页开始/).count(), 0);
     assert.equal(await page.getByRole('button', {name:'开源规则库'}).innerText(), '开源规则库');
     await verifyModes(page);
+    const emptyLayouts = await verifyEmptyWorkspace(page);
     await verifySettings(page);
     await target.fill('example.com');
     await target.press('Control+a');
@@ -194,10 +344,10 @@ async function verify(name, fixturePort) {
     }
     await target.fill('');
     await page.getByRole('button', { name: '软件设置' }).click();
-    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
+    await expandScanOptions(page);
     const settings = page.getByRole('dialog', { name: '软件设置' });
     const browserSection = settings.getByRole('button', { name: '浏览器与会话' });
-    await browserSection.click();
+    assert.equal(await browserSection.getAttribute('aria-expanded'),'true');
     const picker = page.getByRole('combobox', { name: '采集浏览器' });
     await picker.waitFor();
     if (await picker.isEnabled()) {
@@ -213,15 +363,15 @@ async function verify(name, fixturePort) {
     await settings.waitFor({ state: 'hidden' });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
     await page.getByRole('button', { name: '软件设置' }).click();
-    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
-    await browserSection.click();
+    await expandScanOptions(page);
+    assert.equal(await browserSection.getAttribute('aria-expanded'),'true');
     // WebKit returns empty innerText while the section still has zero height.
     await picker.waitFor();
     if (await picker.isEnabled()) {
       await waitFor(async () => (await picker.innerText()) === '自动选择', 'Saved automatic browser selection');
     }
     const appearance = settings.getByRole('button', { name: '主题风格' });
-    await appearance.click();
+    assert.equal(await appearance.getAttribute('aria-expanded'),'true');
     const system = settings.getByRole('radio', { name: '跟随系统' });
     await system.check();
     assert.equal(await system.locator('..').locator('svg').count(), 1, 'Theme value has an icon');
@@ -232,8 +382,11 @@ async function verify(name, fixturePort) {
     await settings.waitFor({ state: 'hidden' });
     assert.equal(await page.getByRole('button', { name: '切换主题' }).count(), 0);
 
-    const zoom = (percent) => page.getByRole('button', { name: `缩放 ${percent}%，恢复默认缩放` });
+    if (engine === chromium) await verifyWheelZoom(page);
+    const zoom = (percent) => page.getByRole('button', { name: new RegExp(`^缩放 ${percent}%，`) });
+    assert(!(await page.getByRole('button', { name: '放大', exact:true }).isVisible()));
     await zoom(100).click();
+    await page.getByRole('button',{name:'放大',exact:true}).click({trial:true});
     const originalWidth = (await page.getByRole('button', { name: '放大', exact: true }).boundingBox()).width;
     await page.getByRole('button', { name: '放大', exact: true }).click();
     await zoom(110).waitFor();
@@ -241,7 +394,7 @@ async function verify(name, fixturePort) {
     await page.keyboard.press('Control+=');
     await zoom(125).waitFor();
     await page.getByRole('button', { name: '软件设置' }).click();
-    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
+    await expandScanOptions(page);
     const provider = settings.getByRole('combobox', { name: '安全 DNS 服务' });
     await provider.waitFor();
     await provider.scrollIntoViewIfNeeded();
@@ -269,7 +422,7 @@ async function verify(name, fixturePort) {
     await zoom(100).waitFor();
 
     await page.getByRole('button', { name: '软件设置' }).click();
-    await page.getByRole('button', { name: '扫描配置', exact: true }).click();
+    await expandScanOptions(page);
     assert.equal(await page.getByRole('textbox', { name: '每页最长观察 / 秒' }).inputValue(), '1');
     await page.getByRole('button', { name: '关闭设置' }).click();
     await page.getByRole('button', { name: '网络诊断' }).click();
@@ -300,6 +453,9 @@ async function verify(name, fixturePort) {
     assert.equal(scan.target_port, fixturePort);
     await waitFor(async () => (await target.inputValue()) === 'scan.test', 'Normalized host appeared in the address field');
     try {
+      await page.locator('.scan-address').getByRole('progressbar', { name: '采集进行中' }).waitFor();
+      assert.equal(await page.locator('.analysis-panel [role="progressbar"]').count(), 0);
+      assert(await target.evaluate(el => el.readOnly));
       await page.getByText('已自动清除前缀、路径或参数').waitFor();
       await page.getByText('正在补取最终采集结果…').waitFor({ timeout: 25000 });
       const finished = await request(`/scans/${id}`);
@@ -310,13 +466,26 @@ async function verify(name, fixturePort) {
     await page.getByRole('button', { name: 'api.scan.test', exact: true }).waitFor();
     await waitFor(() => domainReads >= 2, 'Fetch again after terminal update');
     await page.getByText('正在补取最终采集结果…').waitFor({ state: 'hidden' });
+    const rescan = page.getByRole('button', { name: '重新采集', exact: true });
+    await rescan.waitFor();
+    await verifyScanTimes(page, await request(`/scans/${id}`));
+    assert.equal(await page.locator('.scan-address [role="progressbar"]').count(), 0);
+    await page.getByRole('radio', { name: '深度' }).click();
+    assert(await page.getByRole('button', { name: '开始采集', exact: true }).isEnabled());
+    await page.getByRole('radio', { name: '快速' }).click();
+    assert(await rescan.isEnabled());
+    await target.click();
+    await target.fill('other.example.com');
+    assert(await page.getByRole('button', { name: '开始采集', exact: true }).isEnabled());
+    await target.fill('scan.test');
+    assert(await rescan.isEnabled());
     const all = await request(`/scans/${id}/requests?limit=200`);
     const exact = await request(`/scans/${id}/requests?host=scan.test&exact_host=true&limit=200`);
     assert(all.total > exact.total && exact.total > 0 && exact.items.every(({ hostname }) => hostname === 'scan.test'));
     assert(all.items.some(({ url }) => url === `http://scan.test:${fixturePort}/`), 'Scan started from the site root');
     assert(!JSON.stringify(await request(`/scans/${id}`)).includes('discard-this'), 'Pasted path did not enter the record');
     const tabs = await page.getByRole('tablist', { name: '采集分析视图' }).getByRole('tab').allTextContents();
-    assert.deepEqual(tabs.map(label => label.replace(/\s*\(\d+\)$/, '')), ['抓取流程', '网络请求', '已访问页面', '运行日志', '帮助']);
+    assert.deepEqual(tabs.map(label => label.replace(/\s*\(\d+\)$/, '')), ['运行记录', '网络请求', '已访问页面', '运行日志']);
     await page.getByRole('tab', { name: /已访问页面/ }).click();
     const pages = page.getByRole('table', { name: '已访问页面' });
     await pages.getByText('访问次数').waitFor();
@@ -341,7 +510,7 @@ async function verify(name, fixturePort) {
     await detail.getByText(all.items[requestIndex].url, {exact:true}).waitFor();
     assert.equal(await detail.getByText(/任务 ID|URL（脱敏）/).count(), 0);
     await detail.getByRole('button', {name:'关闭请求详情'}).click();
-    await page.getByRole('tab', { name: '抓取流程' }).click();
+    await page.getByRole('tab', { name: '运行记录' }).click();
     const domainSort = page.getByRole('combobox', { name: '域名排序' });
     for (const choice of ['请求次数', '发现时间', '字母顺序']) {
       await domainSort.click();
@@ -378,7 +547,7 @@ async function verify(name, fixturePort) {
     assert(detailsBounds, 'Domain metadata is visible');
     await page.mouse.click(detailsBounds.x + detailsBounds.width / 2, detailsBounds.y + detailsBounds.height / 2);
     assert.equal(await page.getByRole('textbox', { name: '精确主机' }).inputValue(), 'scan.test');
-    await page.getByRole('tab', { name: '抓取流程' }).click();
+    await page.getByRole('tab', { name: '运行记录' }).click();
     const recent = page.getByRole('region', { name: '最近采集事件' });
     await recent.focus();
     assert(await recent.evaluate((node) => node === document.activeElement), 'Keyboard can focus recent events');
@@ -430,11 +599,14 @@ async function verify(name, fixturePort) {
     await page.getByRole('button', { name: /^打开历史 / }).first().press('Enter');
     await page.getByRole('dialog', { name: '扫描历史' }).waitFor({ state: 'hidden' });
     assert.equal(await target.inputValue(), 'scan.test');
-    assert(await page.getByRole('button', { name: '开始采集' }).isEnabled());
+    assert(await rescan.isEnabled());
     await page.getByRole('button', { name: '重置工作区' }).click();
     await page.getByText('等待首次发现').waitFor();
+    assert(await page.getByRole('button', { name: '开始采集', exact: true }).isDisabled());
+    const liveHistoryWidths = await verifyLiveHistory(page, fixturePort, screenshots);
     if (name === 'chrome') {
       const touchPage = await browser.newPage({
+        locale: 'zh-CN',
         viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
         deviceScaleFactor: 2, reducedMotion: 'reduce',
       });
@@ -445,16 +617,18 @@ async function verify(name, fixturePort) {
         assert(await depth.isChecked());
         await touchPage.getByRole('tooltip').filter({ hasText: '同源链接' }).waitFor();
         await touchPage.getByRole('button', { name: '开源规则库', exact: true }).tap();
-        await touchPage.getByRole('button', { name: '展开规则库设置' }).tap();
+        await touchPage.locator('.rule-reader-toolbar').getByRole('button', { name: '展开规则库设置' }).tap();
         await touchPage.getByRole('complementary', { name: '规则库设置' }).waitFor();
         await touchPage.getByRole('button', { name: '收起规则库设置' }).tap();
         await touchPage.getByRole('button', { name: '关闭规则库' }).tap();
+        await touchPage.getByRole('radio', { name: '快速' }).tap();
+        await waitFor(async () => (await request('/settings')).scan.mode === 'quick', 'Restore quick mode');
       } finally {
         await touchPage.close();
       }
     }
     assert.deepEqual(pageErrors, []);
-    return { engine: name, requests: all.total, exact: exact.total, exports: files, viewport: [320, 256], layouts, historyRows: 67, inlineAddressChecks: 3, rootAddress: true, weakNetworkReads: domainReads, passed: true };
+    return { engine: name, requests: all.total, exact: exact.total, exports: files, viewport: [320, 256], layouts, emptyLayouts, liveHistoryWidths, historyRows: 67, inlineAddressChecks: 3, rootAddress: true, weakNetworkReads: domainReads, passed: true };
   } catch (error) {
     await browser.contexts()[0]?.pages()[0]?.screenshot({ path: path.join(stage, name + '-failure.png'), timeout: 5000 }).catch(() => {});
     throw error;
