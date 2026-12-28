@@ -68,8 +68,13 @@ try {
   assert.equal(await settings.getByRole('spinbutton').count(), 0);
   await settings.getByRole('button', { name: '数据与日志' }).click();
   await appearance.click();
-  await settings.getByRole('radio', { name: '跟随系统' }).check();
-  await settings.getByRole('radio', { name: '海湾蓝' }).check();
+  for (const [section, option] of [['显示模式', '跟随系统'], ['主题色彩', '海湾蓝']]) {
+   const toggle = settings.getByRole('button', { name: section, exact: true });
+   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+   await toggle.click();
+   const group = settings.getByRole('radiogroup', { name: section, exact: true });
+   await group.getByRole('radio', { name: option, exact: true }).check();
+  }
   assert.equal(await settings.getByRole('link', {name: 'GitHub 项目'}).getAttribute('href'), 'https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer');
   await settings.getByRole('button', { name: '保存设置' }).click();
   await settings.waitFor({ state: 'hidden' });

@@ -13,6 +13,8 @@ sudo apparmor_parser -r deploy/castorice-browser.apparmor
 docker compose -f compose.yaml -f compose.apparmor.yaml up -d --build
 ```
 
+只用以上命令临时加载策略时，宿主机重启后需要在同一目录重新执行第一行，再用相同的两个 Compose 文件启动服务。沿用原项目名即可继续使用已有数据卷。
+
 如 Chromium 仍因宿主机策略无法启用沙箱，请检查 AppArmor 和内核用户命名空间支持。采集服务必须能出站访问需要分析的网站和选用的解析服务。对组织管辖的地址范围，在网络出口和服务的 `--deny-cidr` 同时启用限制。
 
 裸机服务可参考 [systemd 单元](castorice.service.example)，在专用普通用户下运行。配置的二进制位置和用户以实际安装为准，用户的主目录可设为系统服务创建的状态目录。
