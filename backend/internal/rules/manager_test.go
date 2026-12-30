@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,6 +67,10 @@ func TestLiveRuleSourcesAndOfflineCache(t *testing.T) {
 	github, ok := manager.Category("metacubex:github")
 	if !ok || !github.Loaded || github.Path != "geo-lite/geosite/github.list" || github.Raw == "" {
 		t.Fatal("MetaCubeX original or provenance missing")
+	}
+	meta, err := exporter.Build(model.ExportJob{TaskID: "fixture", Mode: "merged", Format: "clash", Policy: "PROXY"}, nil, []model.RuleCategory{github})
+	if err != nil || github.LicenseURL == "" || !strings.Contains(meta.Attribution, github.LicenseURL) || !strings.Contains(meta.Attribution, "/blob/"+github.Version+"/"+github.Path) {
+		t.Fatal("missing independently pinned MetaCubeX links", err)
 	}
 	wikipedia, ok := manager.Category("blackmatrix7:Wikipedia")
 	if !ok || !wikipedia.Loaded {

@@ -346,5 +346,11 @@
   "数据锁必须是普通文件": "The lock file must be a regular file",
   "上次服务退出，任务已中断": "The previous service session ended and interrupted the scan",
   "数据目录须是应用专用目录，且权限为 0700：%s": "Use a dedicated app data folder with permissions set to 0700: %s",
-  "数据文件必须是普通文件：%s": "The data file must be a regular file: %s"
+  "数据文件必须是普通文件：%s": "The data file must be a regular file: %s",
+  "其他窗口已修改设置，请核对后重新保存": "Settings changed in another window. Review your changes and save again.",
+  "日志游标无效": "Invalid log cursor",
+  "任务结束后可读取保留日志": "Retained logs will be available when the scan finishes.",
+  "规则来源不存在": "Rule source not found",
+  "采集浏览器没有执行权限": "The scanning browser cannot be executed with the current permissions.",
+  "请确认当前用户有权运行所选浏览器。": "Make sure the current user can run the selected browser."
 }

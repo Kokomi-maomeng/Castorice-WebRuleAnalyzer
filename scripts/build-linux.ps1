@@ -2,14 +2,20 @@
 param(
  [switch]$SkipFrontend,
  [ValidateSet('linux','darwin')][string]$Platform='linux',
- [ValidateSet('amd64','arm64')][string]$Architecture='amd64',
- [switch]$DockerPackage
+ [ValidateSet('amd64','arm64')][string]$Architecture,
+ [switch]$DockerPackage,
+ [ValidatePattern('^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9_-])?$')][string]$OutputSubdirectory
 )
 $ErrorActionPreference='Stop'
+$targetArch = if ($Platform -eq 'darwin') { 'arm64' } else { 'amd64' }
+if ($Architecture -and $Architecture -ne $targetArch) { throw "Only $Platform/$targetArch is supported for release." }
+$Architecture = $targetArch
 $projectRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $releaseTag='v'+((Get-Content -LiteralPath (Join-Path $projectRoot 'VERSION') -Raw).Trim() -replace '\.0$','')
 $platformName = if ($Platform -eq 'darwin') { 'macos' } else { 'linux' }
-$packageDir=Join-Path $projectRoot ("dist/Castorice-WebRuleAnalyzer-$releaseTag-$platformName-$Architecture")
+$outputRoot=Join-Path $projectRoot 'dist'
+if ($OutputSubdirectory) { $outputRoot=Join-Path $outputRoot $OutputSubdirectory }
+$packageDir=Join-Path $outputRoot ("Castorice-WebRuleAnalyzer-$releaseTag-$platformName-$Architecture")
 if ($DockerPackage -and $Platform -ne 'linux') { throw 'Docker packaging requires a Linux executable.' }
 foreach($runtimeFolder in @('data','exports')){if(Test-Path -LiteralPath (Join-Path $packageDir $runtimeFolder)){throw '发布目录包含运行数据，请先备份并换用干净构建目录。'}}
 if(-not $SkipFrontend){
@@ -33,7 +39,7 @@ if ($Platform -eq 'linux') {
 
 安装 Chrome、Edge 或 Chromium 后，在终端进入解压目录，运行 ./start.sh，应用会在默认浏览器打开。
 
-[用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md) · [构建信息](BUILD-INFO.json) · [校验值](SHA256SUMS.txt)
+[English](docs/QUICKSTART.md) · [用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md) · [构建信息](BUILD-INFO.json) · [校验值](SHA256SUMS.txt)
 "@
 }
 & (Join-Path $PSScriptRoot 'copy-release-docs.ps1') -PackageDirectory $packageDir
@@ -80,7 +86,8 @@ function Write-ReleaseArchive([string]$directory) {
 }
 Write-ReleaseArchive $packageDir
 if ($DockerPackage) {
- $dockerDir=Join-Path $projectRoot ("dist/Castorice-WebRuleAnalyzer-$releaseTag-docker-$Architecture")
+ $dockerDir=Join-Path $outputRoot ("Castorice-WebRuleAnalyzer-$releaseTag-docker-$Architecture")
+ foreach($runtimeFolder in @('data','exports')){if(Test-Path -LiteralPath (Join-Path $dockerDir $runtimeFolder)){throw 'Docker staging directory contains runtime data.'}}
  New-Item -ItemType Directory -Path $dockerDir -Force | Out-Null
  $files=@('castorice','Dockerfile','compose.yaml','compose.apparmor.yaml','deploy','docs','README.md','LICENSE','CHANGELOG.md','THIRD-PARTY-LICENSES.txt','BUILD-INFO.json','SHA256SUMS.txt')
  $sources=@($files | ForEach-Object { Join-Path $packageDir $_ })

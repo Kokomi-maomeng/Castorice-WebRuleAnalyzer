@@ -8,7 +8,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RuleUpdatesProvider } from "../hooks/useRuleUpdates";
-import ExportDialog from "./ExportDialog";
+import { useState, type ComponentProps } from "react";
+import ExportPreview from "./ExportDialog";
+import { defaultExportPreferences } from "../utils/exportOptions";
 import RuleLibrary from "./RuleLibrary";
 import { defaultSettings } from "../test-settings";
 import type {
@@ -18,6 +20,21 @@ import type {
   RuleCategory,
   ScanTask,
 } from "../types";
+function ExportDialog(
+  props: Omit<
+    ComponentProps<typeof ExportPreview>,
+    "preferences" | "onPreferencesChange"
+  >,
+) {
+  const [preferences, onPreferencesChange] = useState(defaultExportPreferences);
+  return (
+    <ExportPreview
+      {...props}
+      preferences={preferences}
+      onPreferencesChange={onPreferencesChange}
+    />
+  );
+}
 function render(ui: React.ReactElement) {
   return renderWithProviders(ui, { wrapper: RuleUpdatesProvider });
 }
@@ -160,6 +177,19 @@ describe("导出预览", () => {
     expect(listOnly()).toBeChecked();
     fireEvent.click(clash);
     await waitFor(() => expect(listOnly()).toBeNull());
+  });
+  it("所有条目已选时禁用恢复全选，取消后可恢复", async () => {
+    show("observed");
+    const entry = await screen.findByRole("checkbox", {
+      name: "导出 DOMAIN,example.com",
+    });
+    const reset = screen.getByRole("button", { name: "恢复全选" });
+    expect(reset).toBeDisabled();
+    fireEvent.click(entry);
+    expect(reset).toBeEnabled();
+    fireEvent.click(reset);
+    expect(reset).toBeDisabled();
+    expect(entry).toBeChecked();
   });
   it("浮卡独立于设置和预览，点击外部或 Escape 仅收起浮卡", async () => {
     show("observed");
@@ -724,11 +754,23 @@ describe("导出预览", () => {
       ).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole("button", { name: "校验并准备复制" }));
-    const copyButton = await screen.findByRole("button", { name: "复制内容" });
+    const copyButton = await screen.findByRole("button", {
+      name: "复制已核对快照",
+    });
     await waitFor(() => expect(copyButton).toBeEnabled());
     expect(mockCopy).not.toHaveBeenCalled();
     fireEvent.click(copyButton);
-    expect(mockCopy).toHaveBeenCalledWith("two");
+    await waitFor(() => expect(mockCopy).toHaveBeenCalledWith("two"));
+    await waitFor(() => expect(copyButton).toBeEnabled());
+    mockCopy.mockClear();
+    version = "three";
+    fireEvent.click(copyButton);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "校验并准备复制" }),
+      ).toBeEnabled(),
+    );
+    expect(mockCopy).not.toHaveBeenCalled();
   });
   it("全部取消时不插入错误提示或显示旧文件，仍可恢复选择", async () => {
     render(
@@ -1149,5 +1191,5 @@ it("在规则库设置批量下载，切到导出预览后队列继续且进度�
   expect(screen.queryByRole("button", { name: "全部下载" })).toBeNull();
   view.rerender(library);
   expect(screen.queryByRole("button", { name: "全部下载" })).toBeNull();
-  expect(screen.getByRole("button", { name: "清理规则库" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "清除所有规则库" })).toBeEnabled();
 });

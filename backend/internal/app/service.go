@@ -27,6 +27,7 @@ type Options struct {
 	AccessPasswordFile, BrowserPath        string
 	Policy                                 security.Policy
 	SaveExport                             func(string, string) (string, error)
+	SaveLogs                               func(func(io.Writer) error) (string, error)
 }
 type Service struct {
 	URL              string
@@ -140,6 +141,7 @@ func Start(o Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	handler.SaveExport = o.SaveExport
+	handler.SaveLogs = o.SaveLogs
 	handler.VerifyAccess = verifyAccess
 	server := &http.Server{Handler: handler.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	s := &Service{URL: base, Scans: scans, Store: store, server: server, cancel: cancel, done: make(chan error, 1), dataLock: dataLock, AccessConfigured: needsAccess}

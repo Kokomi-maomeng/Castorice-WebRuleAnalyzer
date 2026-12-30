@@ -237,6 +237,21 @@
   padding: 0 12px 14px 2px;
   line-height: 1.7;
 }
+/* Side-by-side example headings share a row even when only one wraps. */
+@supports (grid-template-rows: subgrid) {
+  @container analysis (width > 680px) {
+    .help-example {
+      row-gap: 10px;
+    }
+    .help-preview,
+    .help-ledger {
+      display: grid;
+      grid-row: span 2;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
 @container analysis (max-width:680px) {
   .analysis-help {
     padding: 12px;

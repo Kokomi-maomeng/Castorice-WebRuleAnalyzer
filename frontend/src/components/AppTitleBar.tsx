@@ -1,3 +1,4 @@
+import OverflowTooltip from "./OverflowTooltip";
 import { tr } from "../i18n";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
@@ -176,16 +177,17 @@ export default function AppTitleBar({
       >
         <Box className="titlebar-brand">
           <HubRounded color="primary" fontSize="small" />
-          <Typography
-            className="brand-full"
-            title="Castorice-WebRuleAnalyzer"
-            noWrap
-            sx={{ fontSize: 14, fontWeight: 700 }}
-          >
-            Castorice-WebRuleAnalyzer
-          </Typography>
+          <OverflowTooltip title="Castorice-WebRuleAnalyzer">
+            <Typography
+              className="brand-full"
+              noWrap
+              sx={{ fontSize: 14, fontWeight: 700 }}
+            >
+              Castorice-WebRuleAnalyzer
+            </Typography>
+          </OverflowTooltip>
         </Box>
-        <Tooltip title={tr("开源规则库")} describeChild>
+        <OverflowTooltip title={tr("开源规则库")} selector=".library-label">
           <Button
             className="titlebar-library"
             aria-label={tr("开源规则库")}
@@ -196,7 +198,7 @@ export default function AppTitleBar({
           >
             <span className="library-label">{tr("开源规则库")}</span>
           </Button>
-        </Tooltip>
+        </OverflowTooltip>
         <Box className="titlebar-actions">
           <Box className="titlebar-command-area" ref={tools}>
             <IconButton

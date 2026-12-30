@@ -47,7 +47,17 @@
   animation: panel-enter var(--motion-quick) var(--motion-ease) both;
 }
 
+.history-toolbar > .MuiButton-root {
+  min-height: 40px;
+  min-width: min(100%, 10.5em);
+  font-variant-numeric: tabular-nums;
+}
+.history-toolbar > .MuiButton-root:lang(en) {
+  min-width: min(100%, 13.75em);
+}
+
 .history-content {
+  scrollbar-gutter: stable;
   padding: 4px 24px 12px;
 }
 

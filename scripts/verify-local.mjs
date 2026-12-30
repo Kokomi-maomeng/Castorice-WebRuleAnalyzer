@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { verifyEmptyWorkspace, verifyModes, verifyPageFind, verifyResponsive, verifyRuleLibrary, verifySettings, verifyWheelZoom } from './verify-responsive.mjs';
+import { verifyDefaultsLayout, verifyEmptyWorkspace, verifyModes, verifyPageFind, verifyResponsive, verifyRuleLibrary, verifySettings, verifyWheelZoom } from './verify-responsive.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
@@ -143,6 +143,7 @@ async function verifyHistoryLayout(page, baseTask) {
     assert(await first.evaluate(e => e === document.activeElement));
     const removeHistory = dialog.locator('.history-toolbar button');
     assert.equal(await removeHistory.innerText(), '删除所有记录');
+    const searchBounds = await search.boundingBox();
     await first.click({ modifiers: ['Control'] });
     assert.equal(await removeHistory.innerText(), '删除所选(1)');
     await dialog.getByRole('button', { name: '打开历史 entry-4.example.com' }).click({ modifiers: ['Shift'] });
@@ -151,6 +152,7 @@ async function verifyHistoryLayout(page, baseTask) {
     await page.keyboard.press('Control+a');
     assert.equal(await dialog.locator('.history-content input:checked').count(), 30, 'Ctrl+A selects the current history page');
     assert.equal(await removeHistory.innerText(), '删除所选(30)');
+    assert.deepEqual(await search.boundingBox(), searchBounds, 'Selecting history rows keeps the search box still');
     assert(await first.evaluate(row => {
       const badge = row.querySelector('.MuiChip-root');
       const badgeRect = badge.getBoundingClientRect();
@@ -184,10 +186,12 @@ async function verifyHistoryLayout(page, baseTask) {
       assert(scroll > 0, 'History list scrolls');
       assert.deepEqual(await footer.boundingBox(), before, 'History footer stays fixed while records scroll');
     }
+    const compactBounds = await search.boundingBox();
     await next.click();
     await footer.getByText('31–60 / 67').waitFor();
     await dialog.getByText('entry-30.example.com', { exact: true }).waitFor();
     assert.equal(await removeHistory.innerText(), '删除所选(30)');
+    assert.deepEqual(await search.boundingBox(), compactBounds, 'Changing pages keeps the compact search box still');
     assert.equal(await list.evaluate(node => node.scrollTop), 0);
     await dialog.getByRole('button', { name: '关闭历史' }).click();
     await dialog.waitFor({ state: 'hidden' });
@@ -293,6 +297,9 @@ async function verifyLanguage(page, browser) {
   await page.reload();
   await button('Settings').click();
   assert.equal(await button('Language').getAttribute('aria-expanded'),'false');
+  await button('Data and logs').click();
+  await verifyDefaultsLayout(page);
+  await button('Data and logs').click();
   await button('Language').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert(await page.getByRole('radio', {name:'English', exact:true}).isChecked());
@@ -568,7 +575,10 @@ async function verify(name, fixturePort) {
     await page.getByRole('button', { name: '预览与导出规则' }).click();
     const preview = page.getByRole('dialog', { name: '预览与导出规则', exact: true });
     const observedRow = preview.locator('.preview-row').first();
+    const restore = preview.getByRole('button', { name: '恢复全选', exact: true });
+    assert(await restore.isDisabled());
     await observedRow.locator('code').click();
+    assert(await restore.isEnabled());
     const observedCheckbox = observedRow.getByRole('checkbox');
     assert.equal(await observedCheckbox.isChecked(), false);
     await page.keyboard.press('Control+a');
@@ -590,6 +600,32 @@ async function verify(name, fixturePort) {
       files.push(format);
     }
     await page.getByRole('button', { name: '关闭导出', exact: true }).click();
+    await preview.waitFor({ state: 'hidden' });
+    const reopen = async () => {
+      await page.getByRole('button', { name: '预览与导出规则', exact: true }).click();
+      await preview.waitFor();
+    };
+    const exportSettings = preview.getByRole('button', { name: '导出设置', exact: true });
+    const suffix = preview.getByRole('checkbox', { name: '域名范围使用 DOMAIN-SUFFIX' });
+    const scope = preview.getByRole('radio', { name: '抓取结果+开源规则库' });
+    await reopen();
+    assert.equal(await exportSettings.getAttribute('aria-expanded'), 'true');
+    assert(!(await suffix.isChecked()));
+    await scope.check();
+    await suffix.check();
+    await exportSettings.click();
+    await preview.getByRole('button', { name: '关闭导出' }).click();
+    await preview.waitFor({ state: 'hidden' });
+    await reopen();
+    assert.equal(await exportSettings.getAttribute('aria-expanded'), 'false');
+    assert(await suffix.isChecked());
+    await preview.getByRole('button', {name: '选择分类以合并导出'}).click();
+    await preview.getByRole('combobox', { name: '规则分类' }).waitFor();
+    assert(await scope.isChecked());
+    await preview.getByRole('radio', { name: '抓取结果', exact: true }).check();
+    await suffix.uncheck();
+    await preview.getByRole('button', { name: '关闭导出' }).click();
+    await preview.waitFor({ state: 'hidden' });
     const screenshots = name === 'chrome' ? stage : undefined;
     const layouts = await verifyResponsive(page, screenshots);
     await verifyPageFind(page, screenshots);
@@ -617,9 +653,13 @@ async function verify(name, fixturePort) {
         assert(await depth.isChecked());
         await touchPage.getByRole('tooltip').filter({ hasText: '同源链接' }).waitFor();
         await touchPage.getByRole('button', { name: '开源规则库', exact: true }).tap();
-        await touchPage.locator('.rule-reader-toolbar').getByRole('button', { name: '展开规则库设置' }).tap();
+        const drawer = touchPage.locator('.rule-settings-toggle');
+        await drawer.waitFor();
+        if (await drawer.getAttribute('aria-expanded') === 'false') await drawer.tap();
         await touchPage.getByRole('complementary', { name: '规则库设置' }).waitFor();
         await touchPage.getByRole('button', { name: '收起规则库设置' }).tap();
+        await drawer.tap();
+        await waitFor(async () => !(await request('/settings')).rule_panel_collapsed, 'Restore library settings');
         await touchPage.getByRole('button', { name: '关闭规则库' }).tap();
         await touchPage.getByRole('radio', { name: '快速' }).tap();
         await waitFor(async () => (await request('/settings')).scan.mode === 'quick', 'Restore quick mode');

@@ -14,7 +14,22 @@ type Candidate struct {
 	Path string `json:"path"`
 }
 
-func Detect() []Candidate {
+func macCandidates(home string) []Candidate {
+	roots := []string{"/Applications"}
+	if home != "" {
+		roots = append(roots, filepath.Join(home, "Applications"))
+	}
+	var choices []Candidate
+	for _, root := range roots {
+		for _, app := range []string{"Google Chrome", "Microsoft Edge", "Chromium"} {
+			choices = append(choices, Candidate{app, filepath.Join(root, app+".app", "Contents", "MacOS", app)})
+		}
+	}
+	return choices
+}
+func Detect() []Candidate { paths, _ := detect(); return paths }
+func detect() ([]Candidate, bool) {
+	denied := false
 	paths := []Candidate{}
 	switch runtime.GOOS {
 	case "windows":
@@ -24,26 +39,51 @@ func Detect() []Candidate {
 			}
 		}
 	case "darwin":
-		paths = append(paths, Candidate{"Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}, Candidate{"Microsoft Edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"}, Candidate{"Chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium"})
+		home, _ := os.UserHomeDir()
+		paths = append(paths, macCandidates(home)...)
 	}
 	for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "msedge", "chrome"} {
 		if p, err := exec.LookPath(name); err == nil {
 			paths = append(paths, Candidate{name, p})
+		} else if errors.Is(err, os.ErrPermission) {
+			denied = true
+		} else if runtime.GOOS != "windows" {
+			for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+				if !filepath.IsAbs(dir) {
+					continue
+				}
+				if file, e := os.Stat(filepath.Join(dir, name)); errors.Is(e, os.ErrPermission) || (e == nil && file.Mode().IsRegular()) {
+					denied = true
+					break
+				}
+			}
 		}
 	}
 	result := []Candidate{}
 	seen := map[string]bool{}
 	for _, c := range paths {
-		if info, err := os.Stat(c.Path); err == nil && !info.IsDir() && !seen[c.Path] {
-			result = append(result, c)
-			seen[c.Path] = true
+		if seen[c.Path] {
+			continue
 		}
+		info, err := os.Stat(c.Path)
+		if err != nil || !info.Mode().IsRegular() {
+			denied = denied || errors.Is(err, os.ErrPermission)
+			continue
+		}
+		if _, err = exec.LookPath(c.Path); err != nil {
+			denied = true
+			continue
+		}
+		result = append(result, c)
+		seen[c.Path] = true
 	}
-	return result
+	return result, denied
 }
 
+var ErrPermission = errors.New("采集浏览器没有执行权限")
+
 func Find(explicit string) (string, error) {
-	found := Detect()
+	found, denied := detect()
 	if explicit != "" {
 		for _, candidate := range found {
 			if explicit == candidate.Path || runtime.GOOS == "windows" && strings.EqualFold(explicit, candidate.Path) {
@@ -53,6 +93,9 @@ func Find(explicit string) (string, error) {
 		return "", errors.New("所选浏览器不在已检测列表中，请在设置中选择自动检测")
 	}
 	if len(found) == 0 {
+		if denied {
+			return "", ErrPermission
+		}
 		return "", errors.New("未检测到 Chrome、Edge 或 Chromium，请安装其中一个后重试")
 	}
 	return found[0].Path, nil
@@ -69,7 +112,12 @@ func ManagedPath(path string) (string, error) {
 	name := strings.TrimSuffix(strings.ToLower(filepath.Base(path)), ".exe")
 	switch name {
 	case "chrome", "google chrome", "google-chrome", "google-chrome-stable", "msedge", "microsoft edge", "microsoft-edge", "microsoft-edge-stable", "chromium", "chromium-browser":
-		if found, err := exec.LookPath(path); err == nil {
+		if info, err := os.Stat(path); errors.Is(err, os.ErrPermission) || (err == nil && info.Mode().IsRegular() && runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
+			return "", ErrPermission
+		}
+		if found, err := exec.LookPath(path); errors.Is(err, os.ErrPermission) {
+			return "", ErrPermission
+		} else if err == nil {
 			if info, err := os.Stat(found); err == nil && info.Mode().IsRegular() {
 				return found, nil
 			}

@@ -1,5 +1,5 @@
+import OverflowTooltip from "./OverflowTooltip";
 import { tr, type Language } from "../i18n";
-import { Tooltip } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -27,8 +27,9 @@ import {
   TuneRounded,
   WebAssetRounded,
 } from "@mui/icons-material";
-import type { ScanOptions, Settings } from "../types";
+import type { Settings } from "../types";
 import { APP_VERSION } from "../version";
+import { mergeSettings } from "../utils/settingsMerge";
 import { api } from "../services/api";
 import { errorMessage, modeNames, tipText } from "../utils/format";
 import { resolveColor } from "../theme/colors";
@@ -36,10 +37,8 @@ import { invalidScanField } from "./ScanNumberFields";
 import ScanSettings from "./ScanSettings";
 import SegmentedControl from "./SegmentedControl";
 import SettingsSection from "./SettingsSection";
-import StorageSettings, {
-  exportFormats,
-  validLogLimit,
-} from "./StorageSettings";
+import StorageSettings, { validLogLimit } from "./StorageSettings";
+import { exportFormats } from "../utils/exportOptions";
 import ThemeSettings, {
   appearanceName,
   ColorDot,
@@ -61,7 +60,6 @@ interface Props {
   canShowBrowser: boolean;
   browserManaged: boolean;
   settings: Settings;
-  selectedMode: ScanOptions["mode"];
   onPreview: (appearance: Appearance) => void;
   onLanguagePreview: (choice: Language) => void;
   onSave: (v: Settings) => Promise<void>;
@@ -77,10 +75,12 @@ export default function SettingsDialog(p: Props) {
       onToggle: () => onExpand({ ...expanded, [key]: !expanded[key] }),
     };
   }
+  const base = useRef(p.settings);
   const [draft, setDraft] = useState<Settings>(() => ({
     ...p.settings,
     theme_color: resolveColor(p.settings.theme_color),
-    scan: { ...p.settings.scan, mode: p.selectedMode },
+    // Preserve the stored preference even when this session runs headless.
+    scan: { ...p.settings.scan },
   }));
   const languages = {
     system: tr("跟随系统"),
@@ -134,7 +134,29 @@ export default function SettingsDialog(p: Props) {
     setBusy(true);
     setError("");
     try {
-      await p.onSave(draft);
+      try {
+        await p.onSave(draft);
+      } catch (e) {
+        if (!(
+          e instanceof Error &&
+          "code" in e &&
+          e.code === "settings_conflict"
+        ))
+          throw e;
+        const latest = await api<Settings>("/settings");
+        const { merged, conflict } = mergeSettings(base.current, draft, latest);
+        base.current = latest;
+        setDraft(merged);
+        if (conflict) {
+          setError(
+            tr(
+              "其他窗口也修改了同一项。已保留你的修改，请核对后再次保存或取消。",
+            ),
+          );
+          return;
+        }
+        await p.onSave(merged);
+      }
       p.notify(tr("设置已保存"));
       p.onClose();
     } catch (e) {
@@ -261,17 +283,15 @@ export default function SettingsDialog(p: Props) {
                 </MenuItem>
               ))}
             </TextField>
-            <Tooltip describeChild title={busy ? "" : tr("清理残留会话")}>
-              <Button
-                variant="outlined"
-                aria-label={tr("清理残留会话")}
-                disabled={busy}
-                startIcon={<DeleteOutlineRounded />}
-                onClick={() => void clearSessions()}
-              >
-                {tr("清理残留会话")}
-              </Button>
-            </Tooltip>
+            <Button
+              variant="outlined"
+              aria-label={tr("清理残留会话")}
+              disabled={busy}
+              startIcon={<DeleteOutlineRounded />}
+              onClick={() => void clearSessions()}
+            >
+              {tr("清理残留会话")}
+            </Button>
           </div>
         </SettingsSection>
         <SettingsSection
@@ -322,7 +342,10 @@ export default function SettingsDialog(p: Props) {
             <span>Castorice-WebRuleAnalyzer </span>
             {APP_VERSION}
           </Typography>
-          <Tooltip describeChild title={tr("在新窗口打开 GitHub 项目")}>
+          <OverflowTooltip
+            selector="span"
+            title={tr("在新窗口打开 GitHub 项目")}
+          >
             <Link
               href="https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer"
               target="_blank"
@@ -335,8 +358,8 @@ export default function SettingsDialog(p: Props) {
               <span>{tr("GitHub 项目")}</span>
               <OpenInNewRounded sx={{ fontSize: 15 }} />
             </Link>
-          </Tooltip>
-          <Tooltip describeChild title={tr("查看 MIT 许可证说明")}>
+          </OverflowTooltip>
+          <OverflowTooltip selector="span" title={tr("查看 MIT 许可证说明")}>
             <Link
               href="https://opensource.org/license/mit"
               target="_blank"
@@ -349,7 +372,7 @@ export default function SettingsDialog(p: Props) {
               <span>{tr("MIT 许可证")}</span>
               <OpenInNewRounded sx={{ fontSize: 15 }} />
             </Link>
-          </Tooltip>
+          </OverflowTooltip>
         </div>
         <Button disabled={busy} onClick={p.onClose}>
           {tr("取消")}

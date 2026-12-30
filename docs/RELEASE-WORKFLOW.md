@@ -1,6 +1,6 @@
 # 发布流程模板
 
-适用于 Windows 便携版、Linux、macOS 和 Docker 网页版发布。每次重新验证当前代码与环境，并在当前测试报告中记录各平台的实际覆盖。
+适用于 Windows x64 便携版、Linux x64、macOS Apple Silicon 和 Docker x64 网页版发布。每次重新验证当前代码与环境，并在当前测试报告中记录各平台的实际覆盖。
 
 ## 1. 定范围与基线
 
@@ -27,7 +27,6 @@
 node scripts/verify-local.mjs chrome msedge firefox webkit
 ./scripts/build.ps1 -BrowserTests
 ./scripts/build-linux.ps1 -SkipFrontend -DockerPackage
-./scripts/build-linux.ps1 -SkipFrontend -Platform darwin -Architecture amd64
 ./scripts/build-linux.ps1 -SkipFrontend -Platform darwin -Architecture arm64
 ```
 
@@ -43,7 +42,7 @@ node scripts/verify-local.mjs chrome msedge firefox webkit
 - 主窗口正常关闭、扫描中关闭、强制退出后恢复：检查所属进程归零、监听关闭、临时 Profile 清理，用户浏览器保持独立。
 - 自动关闭测试可用 `verify-desktop.ps1 -AutoClose`；显式测试环境才启用 WebView2 调试与本窗口 WM_CLOSE 钩子，普通启动没有这些测试接口。
 - Linux：在用户指定 Debian 的真实 GUI 会话测试采集、取消、超时、私网重定向与清理；SSH 无 GUI 测试不能代替可见交互。
-- macOS：交叉编译 darwin/amd64 和 darwin/arm64，检查 Mach-O 架构、包内权限及校验值。有设备时验证启动和采集。
+- macOS：交叉编译 darwin/arm64，检查 Mach-O 架构、包内权限及校验值。有设备时验证启动和采集。
 - Docker：非 root Chromium、自身沙箱、持久卷、精确 Host/Origin、真实公网扫描与导出。记录实际网络模式；默认 Compose 端口映射另外验证。
 - 空缓存、实际完整缓存、真实扫描结果之外，再单独使用明确标注的密集/缺失数据测试夹具检查布局；不要将夹具当真实采集证据。
 
@@ -76,7 +75,7 @@ python scripts/audit-release.py --zip ($package + '.zip')
 1. 更新版本、变更记录、用户说明、架构、安全边界和测试报告。
 2. 使用公开贡献者 Git 身份提交；检查推送目标和可见性，不能夹带其他项目资料。
 3. 推送分支后等待 CI；需要修复则重新验证，不能以绿色健康接口替代失败检查。
-4. 从固定提交和受控构建环境生成成品，保留 `BUILD-INFO.json`，验收后上传 Windows ZIP、Linux、macOS 双架构和 Docker tar.gz 及包级 SHA-256。版本来源为根 VERSION。发布前核对仓库的分支规则、必需 CI、依赖提醒、签名来源与不可变 Release 设置。
+4. 从固定提交和受控构建环境生成成品，保留 `BUILD-INFO.json`，验收后上传 Windows x64 ZIP、Linux x64、macOS Apple Silicon 和 Docker x64 tar.gz 及包级 SHA-256。版本来源为根 VERSION。发布前核对仓库的分支规则、必需 CI、依赖提醒、签名来源与不可变 Release 设置。
 5. 从 GitHub 下载附件，比较 SHA256，再次解压启动真实成品。确认 Release 标签与附件对应相同源码版本。
 6. 保存脱敏报告。关闭本次临时服务与测试浏览器；验证虚拟机原有服务未被改动。不要停止用户日常浏览器、代理或无关容器。
 
@@ -93,3 +92,14 @@ python scripts/audit-release.py --zip ($package + '.zip')
 - `verify-local.mjs` 同时检查模式说明、规则库侧栏、列表和文字的全选，以及多个视口下对话框与主要控件是否可达。浏览器视口模拟与 Android 真机结果分别记录。
 - `node scripts/verify-export-compact-ui.mjs` 使用 2560×1600 / 200% 的等效浏览器内容区，检查输入跨轮询保留、选择过程逐帧位移、提示浮窗、来源筛选和多分类输入宽度。`CASTORICE_UI_CHANNEL=msedge` 可检查 Edge；截图与报告放在 `.runtime/`。这不等于已在另一台物理笔记本实测。
 - 最终包的 EXE 先完成正常/扫描中/强制退出与恢复，文档更新后重新打包并检查 EXE SHA256 不变；ZIP 校验值放在包外，避免自引用。
+
+## 发行来源核验
+
+本地试用的四个包和四个同名 `.sha256` 放在同一个独立目录。`python scripts/verify-release.py ./dist --preview` 检查平台组合、外部摘要、包内可执行文件与摘要、构建记录、源码基线、两份依赖锁和 Linux 与 Docker 二进制的一致性。此模式明确允许未提交源码，只能用于试用验收。它无法证明工作树改动的来源。
+
+正式发行前按以下顺序核验。
+
+1. 在仓库规则中限制 `v*` 标签的新增、改写和删除。核实发布账号、审核规则、签名身份和受信密钥。合入已验证的提交，移除试用标识并同步正式支持版本。使用项目专用 SSH 发行密钥签署带说明的标签。在可信的主分支工作树中，运行 `git -c gpg.ssh.allowedSignersFile=.github/release-signers verify-tag <标签>` 并确认指向目标提交。公钥以受保护的主分支中 `.github/release-signers` 为准，轮换时保留旧公钥以核对历史标签。私钥不得放进仓库、构建或工作流。GitHub 账号的签名徽章和项目独立验签是两套不同的机制。
+2. 在该提交的干净工作树构建四个目标。执行 `node scripts/sync-version.mjs --check` 和 `python scripts/verify-release.py ./dist`。默认模式要求标签签名可在本机验证、工作树干净、构建记录的 `source_dirty` 为 false。逐包运行隐私检查，从干净副本试启动，先演练恢复旧版与配套数据备份。
+3. 仓库维护者确认启用[不可变发行](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)后，在草稿中一次备齐八个附件再发布。发布后若需更正，准备新版本。保留原有历史包。
+4. 发布后只读工作流核验标签、附件集合和 GitHub 证明。另从正式发行页把八个文件下载到单独的空目录，在受信工作树运行 `python scripts/verify-release.py <下载目录> --published`。脚本会检查不可变状态、[发行证明](https://cli.github.com/manual/gh_release_verify)及[逐文件证明](https://cli.github.com/manual/gh_release_verify-asset)。保存核验日志、回退位置和实际支持范围。该流程与 Windows Authenticode 签名、Apple 公证分开记录。

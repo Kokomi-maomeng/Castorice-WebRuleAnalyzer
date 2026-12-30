@@ -92,6 +92,7 @@ export default function SegmentedControl<T extends string>({
           <label
             key={option.value}
             className="segmented-option"
+            data-disabled={disabled || option.disabled || undefined}
             onClick={
               option.hint
                 ? () => setHint({ value: option.value, pinned: true })

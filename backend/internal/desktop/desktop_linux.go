@@ -50,7 +50,7 @@ func Supervisor() error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("此软件目录已有桌面实例运行")
 	}
-	service, err := app.Start(app.Options{Address: "127.0.0.1:0", DataDir: paths.Data, SaveExport: paths.SaveExport})
+	service, err := app.Start(app.Options{Address: "127.0.0.1:0", DataDir: paths.Data, SaveExport: paths.SaveExport, SaveLogs: paths.SaveLogs})
 	if err != nil {
 		return err
 	}

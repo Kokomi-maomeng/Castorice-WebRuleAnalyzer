@@ -8,7 +8,6 @@ import {
   DialogContent,
   DialogTitle,
   MenuItem,
-  Stack,
   TextField,
   Typography,
 } from "@mui/material";
@@ -17,12 +16,7 @@ import { cardField, IntegerCard, validInteger } from "./SettingsField";
 import type { Settings, StorageUsage } from "../types";
 import { api } from "../services/api";
 import { errorMessage, tipText } from "../utils/format";
-
-export const exportFormats = {
-  clash: "Clash / Mihomo YAML",
-  provider: "Rule Provider",
-  singbox: "sing-box JSON v3",
-};
+import { exportFormats } from "../utils/exportOptions";
 
 export function validLogLimit(value: number) {
   return validInteger(value, 0, 100000);
@@ -86,7 +80,7 @@ export default function StorageSettings({
               {tr("导出")}
             </h3>
             <Typography variant="caption" color="text.secondary">
-              {tr("导出前仍可在预览窗口调整格式和策略组")}
+              {tr("可在预览时调整格式和策略组")}
             </Typography>
           </header>
           <TextField
@@ -108,7 +102,7 @@ export default function StorageSettings({
           </TextField>
           <TextField
             {...cardField}
-            label={tr("默认策略组")}
+            label={tr("策略组名称")}
             value={settings.policy}
             onChange={(e) => onChange({ policy: e.target.value })}
           />
@@ -120,7 +114,7 @@ export default function StorageSettings({
               {tr("日志")}
             </h3>
             <Typography variant="caption" color="text.secondary">
-              {tr("设为 0 保留全部，界面显示最近 2000 条")}
+              {tr("设为 0 保留全部，任务结束后可翻页或导出")}
             </Typography>
           </header>
           <TextField
@@ -146,16 +140,7 @@ export default function StorageSettings({
           />
         </section>
       </div>
-      <Stack
-        direction="row"
-        sx={{
-          gap: 1,
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          mt: 1,
-        }}
-      >
+      <div className="storage-usage">
         <Typography variant="body2" color="text.secondary">
           {usage
             ? tr(
@@ -176,23 +161,14 @@ export default function StorageSettings({
         >
           {tr("回收数据库空间")}
         </Button>
-      </Stack>
+      </div>
       {window.castoriceDesktop && (
-        <Typography
-          component="div"
-          variant="body2"
-          color="text.secondary"
-          sx={{ overflowWrap: "anywhere", mt: 1 }}
-        >
-          <div>
-            {tr("数据目录：")}
-            {window.castoriceDesktop.dataDir}
-          </div>
-          <div>
-            {tr("导出目录：")}
-            {window.castoriceDesktop.exportDir}
-          </div>
-        </Typography>
+        <dl className="storage-paths">
+          <dt>{tr("数据目录：")}</dt>
+          <dd>{window.castoriceDesktop.dataDir}</dd>
+          <dt>{tr("导出目录：")}</dt>
+          <dd>{window.castoriceDesktop.exportDir}</dd>
+        </dl>
       )}
       <Dialog
         open={confirm}

@@ -86,7 +86,11 @@ export default function ThemeSettings({
           {(Object.keys(modes) as Settings["theme"][]).map((theme) => {
             const { label, Icon } = modes[theme];
             return (
-              <label className="theme-option" key={theme}>
+              <label
+                className="theme-option"
+                key={theme}
+                data-checked={theme === value.theme}
+              >
                 <input
                   type="radio"
                   name={id + "-mode"}
@@ -126,7 +130,11 @@ export default function ThemeSettings({
             const { label, swatch } = themeColors[color];
             const checked = value.theme_color === color;
             return (
-              <label key={color} className="theme-option">
+              <label
+                key={color}
+                className="theme-option"
+                data-checked={checked}
+              >
                 <input
                   type="radio"
                   name={id + "-color"}

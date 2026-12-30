@@ -34,7 +34,7 @@ it("在分类之间切换时分别保留草稿", async () => {
     raw: name + " original",
   }));
   mockAPI.mockImplementation(async (path: string) => {
-    if (path === "/rules/sources")
+    if (path === "/rules/sources?compact=true")
       return [{ id: "v2fly", name: "v2fly", version: "one" }];
     if (path.startsWith("/rules/categories")) return categories;
     if (path.startsWith("/rules/content"))
@@ -69,7 +69,7 @@ it("其他来源更新不重载编辑区，同源更新保留草稿直到明确�
     warnings: [],
   });
   mockAPI.mockImplementation(async (path: string) => {
-    if (path === "/rules/sources")
+    if (path === "/rules/sources?compact=true")
       return [
         { id: "v2fly", version: own },
         { id: "blackmatrix7", version: other },
@@ -153,7 +153,7 @@ it("设置只显示手动操作，版本与时间分开核对，错误按来源�
   };
   let latest = { ...current };
   mockAPI.mockImplementation(async (path: string) => {
-    if (path === "/rules/sources") return [latest];
+    if (path === "/rules/sources?compact=true") return [latest];
     if (path.startsWith("/rules/categories")) return [];
     if (path === "/rules/check") {
       latest = {
@@ -189,7 +189,7 @@ it("设置只显示手动操作，版本与时间分开核对，错误按来源�
   expect(settings).toBeInTheDocument();
 });
 
-it("无本地分类时检查成功或失败均不能清理，设置展开才隐藏左侧入口", async () => {
+it("无本地分类时检查成功或失败均不能清理，左侧不重复显示设置入口", async () => {
   let checked = false;
   const source = () => ({
     id: "v2fly",
@@ -201,7 +201,7 @@ it("无本地分类时检查成功或失败均不能清理，设置展开才隐�
     checked_at: checked ? "2026-12-01T00:00:00Z" : undefined,
   });
   mockAPI.mockImplementation(async (path: string) => {
-    if (path === "/rules/sources") return [source()];
+    if (path === "/rules/sources?compact=true") return [source()];
     if (path.startsWith("/rules/categories")) return [];
     if (path === "/rules/check") {
       if (checked) throw new Error("离线");
@@ -211,7 +211,7 @@ it("无本地分类时检查成功或失败均不能清理，设置展开才隐�
     throw new Error(path);
   });
   render(<RuleLibrary onClose={vi.fn()} notify={vi.fn()} />);
-  const clear = screen.getByRole("button", { name: "清理规则库" });
+  const clear = screen.getByRole("button", { name: "清除所有规则库" });
   const check = screen.getByRole("button", { name: "检查更新" });
   const open = () =>
     within(
@@ -235,9 +235,145 @@ it("无本地分类时检查成功或失败均不能清理，设置展开才隐�
   expect(toggle).toHaveTextContent("展开规则库设置");
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(toggle).not.toHaveAttribute("title");
-  expect(open()).toBeVisible();
-  fireEvent.click(open()!);
-  expect(toggle).toHaveFocus();
+  expect(open()).toBeNull();
+  fireEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(open()).toBeNull();
+});
+
+it("卡片与复选框共用多选筛选。单独删除保留其他来源、筛选和草稿", async () => {
+  const ids = ["v2fly", "metacubex", "blackmatrix7"];
+  const categories = ids.map((source, i) => ({
+    id: source + ":test",
+    source,
+    name: "demo" + i,
+    version: "one",
+    raw: "original",
+    loaded: true,
+    rule_count: 2,
+  }));
+  let installed = [...ids];
+  const sources = () =>
+    ids.map((id) => ({
+      id,
+      name: id,
+      version: installed.includes(id) ? "one" : "",
+      category_count: +installed.includes(id),
+      loaded_count: +installed.includes(id),
+    }));
+  mockAPI.mockImplementation(async (path: string, method: string) => {
+    if (path === "/rules/sources?compact=true") return sources();
+    if (path.startsWith("/rules/categories"))
+      return categories.filter((c) => installed.includes(c.source));
+    if (path.startsWith("/rules/content"))
+      return categories.find((c) => path.endsWith(encodeURIComponent(c.id)));
+    if (method === "DELETE" && path === "/rules/sources/metacubex") {
+      installed = installed.filter((x) => x !== "metacubex");
+      return sources();
+    }
+    if (path === "/rules/sync") {
+      installed = [...ids];
+      return sources();
+    }
+    throw new Error(path);
+  });
+  render(<RuleLibrary onClose={vi.fn()} notify={vi.fn()} />);
+  const click = (name: string | RegExp) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const editor = () => screen.getByRole("textbox", { name: "规则原文编辑区" });
+  await screen.findByText("3 个分类");
+  click(/^demo0/);
+  await waitFor(() => expect(editor()).toHaveValue("original"));
+  fireEvent.change(editor(), { target: { value: "draft" } });
+  click("筛选 v2fly");
+  expect(screen.getByText("1 个分类")).toBeVisible();
+  expect(screen.queryByText("demo1")).toBeNull();
+  click("规则来源筛选");
+  const check = (name: string) => screen.getByRole("checkbox", { name });
+  expect(check("v2fly")).toBeChecked();
+  fireEvent.click(check("metacubex"));
+  expect(screen.getByText("2 个分类")).toBeVisible();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.getByRole("button", { name: "规则来源筛选" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(
+    screen.getByRole("button", { name: "筛选 metacubex" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  click("删除 metacubex");
+  click("确认删除");
+  await screen.findByRole("button", { name: "下载 metacubex" });
+  expect(screen.getByText("1 个分类")).toBeVisible();
+  expect(editor()).toHaveValue("draft");
+  expect(screen.getByRole("button", { name: "筛选 v2fly" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click("下载 metacubex");
+  await screen.findByRole("button", { name: "删除 metacubex" });
+  click("规则来源筛选");
+  expect(check("metacubex")).not.toBeChecked();
+  click("取消所有筛选");
+  expect(screen.queryByRole("button", { name: "取消所有筛选" })).toBeNull();
+  await screen.findByText("3 个分类");
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+it("规则原文读取失败可重试同一分类，搜索恢复后清除旧错误", async () => {
+  vi.useFakeTimers();
+  const category = {
+    id: "v2fly:alpha",
+    source: "v2fly",
+    name: "alpha",
+    version: "one",
+    raw: "original",
+  };
+  let reads = 0;
+  mockAPI.mockImplementation(async (path: string) => {
+    if (path === "/rules/sources?compact=true")
+      return [
+        {
+          id: "v2fly",
+          name: "v2fly",
+          version: "one",
+          category_count: 1,
+          loaded_count: 1,
+        },
+      ];
+    if (path === "/rules/categories?q=bad") throw new Error("查询过长");
+    if (path.startsWith("/rules/categories")) return [category];
+    if (path.startsWith("/rules/content")) {
+      if (!reads++) throw new Error("暂时无法读取");
+      return category;
+    }
+    throw new Error(path);
+  });
+  render(<RuleLibrary onClose={vi.fn()} notify={vi.fn()} />);
+  const tick = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+  };
+  await tick();
+  const row = screen.getByRole("button", { name: /^alpha/ });
+  fireEvent.click(row);
+  await tick();
+  expect(screen.getByRole("alert")).toHaveTextContent("暂时无法读取");
+  fireEvent.click(row);
+  await tick();
+  expect(screen.getByRole("textbox", { name: "规则原文编辑区" })).toHaveValue(
+    "original",
+  );
+  expect(reads).toBe(2);
+  const search = screen.getByRole("textbox", { name: "搜索规则分类" });
+  fireEvent.change(search, { target: { value: "bad" } });
+  await tick();
+  expect(screen.getByRole("alert")).toHaveTextContent("查询过长");
+  expect(screen.queryByRole("button", { name: /^alpha/ })).toBeNull();
+  fireEvent.change(search, { target: { value: "alpha" } });
+  await tick();
+  expect(screen.getByRole("button", { name: /^alpha/ })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

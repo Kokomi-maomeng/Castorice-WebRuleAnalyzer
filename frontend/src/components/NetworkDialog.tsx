@@ -120,7 +120,7 @@ export default function NetworkDialog(p: {
           <CloseRounded />
         </IconButton>
       </DialogTitle>
-      <DialogContent dividers>
+      <DialogContent dividers sx={{ scrollbarGutter: "stable" }}>
         <Typography sx={{ mb: 2, overflowWrap: "anywhere" }}>
           {p.label
             ? tr("检测站点首页 · {0}", p.label)
@@ -192,7 +192,7 @@ export default function NetworkDialog(p: {
           )}
         </Box>
         <Button
-          sx={{ my: 2 }}
+          sx={{ my: 2, minHeight: 40 }}
           variant="outlined"
           onClick={() => void diagnose()}
           disabled={busy || !p.url.trim()}

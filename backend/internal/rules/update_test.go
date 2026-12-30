@@ -47,7 +47,7 @@ func TestV2flyConversionFailureKeepsLastSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	old := model.RuleCategory{ID: "v2fly:app", Source: "v2fly", Name: "app", Version: "previous", Loaded: true,
+	old := model.RuleCategory{ID: "v2fly:app", Source: "v2fly", Name: "app", Version: "previous", Loaded: true, RuleCount: 1,
 		Raw: "app.example.com\n", Rules: []model.RuleEntry{{Type: model.Suffix, Value: "app.example.com"}}}
 	source := model.RuleSource{ID: "v2fly", Version: old.Version, Status: "ready", CategoryCount: 1, LoadedCount: 1}
 	if err = store.SaveSource(source, []model.RuleCategory{old}, true); err != nil {
@@ -109,6 +109,9 @@ func TestManualCheckDoesNotDownloadOrReplaceSnapshot(t *testing.T) {
 	defer store.Close()
 	// A pre-upgrade auto-update preference must not schedule any activity.
 	if _, err = store.DB.Exec(`INSERT INTO rule_sources VALUES('v2fly','{"id":"v2fly","auto_update":true,"version":"one","category_count":1,"loaded_count":1,"updated_at":"2026-01-01T00:00:00Z","status":"ready"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.DB.Exec(`INSERT INTO rule_categories VALUES('v2fly:app','v2fly','{"id":"v2fly:app","name":"app","source":"v2fly","version":"one","loaded":true}')`); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -327,6 +330,9 @@ func TestArchivedDownloadAndIncompleteCacheRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if sourceForTest(t, manager, source.ID).Status != "cache_invalid" {
+		t.Fatal("wrong loaded count was accepted")
+	}
 	if err = manager.Sync(context.Background(), source.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -334,8 +340,8 @@ func TestArchivedDownloadAndIncompleteCacheRecovery(t *testing.T) {
 	downloads := transport.rawDownloads
 	transport.offline = true
 	transport.mu.Unlock()
-	if downloads != 3 {
-		t.Fatal("unchanged content was unnecessarily downloaded", downloads)
+	if downloads != 4 {
+		t.Fatal("invalid snapshot should rebuild all files without reusing unverified rows", downloads)
 	}
 	workbench, _ := manager.Category("blackmatrix7:Workbench")
 	if workbench.Rules[0].Origins[0].Version != "snapshot2" {
@@ -386,5 +392,40 @@ func TestLegacyV2flyCacheGetsExactOriginalWithoutChangingRules(t *testing.T) {
 	}
 	if sourceForTest(t, m, "v2fly").LoadedCount != 1 {
 		t.Fatal("legacy loaded count doubled")
+	}
+}
+
+func TestRejectBrokenOrMixedSnapshots(t *testing.T) {
+	for _, test := range []struct{ name, query string }{
+		{"missing", "DELETE FROM rule_categories"},
+		{"mixed", `UPDATE rule_categories SET payload=json_set(payload,'$.version','previous')`},
+		{"wrong source", `UPDATE rule_categories SET payload=json_set(payload,'$.source','metacubex')`},
+		{"count", `UPDATE rule_categories SET payload=json_set(payload,'$.rule_count',3)`},
+		{"broken row", `UPDATE rule_categories SET payload='{'`},
+		{"broken metadata", `UPDATE rule_sources SET payload='{'`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store, err := storage.Open(filepath.Join(t.TempDir(), "data", "rules.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			item := model.RuleCategory{ID: "v2fly:app", Source: "v2fly", Name: "app", Loaded: true, Version: "one", RuleCount: 1, Rules: []model.RuleEntry{{Type: model.Domain, Value: "x.example.org"}}}
+			source := model.RuleSource{ID: "v2fly", Status: "syncing", Version: "one", CategoryCount: 1, LoadedCount: 1}
+			if err = store.SaveSource(source, []model.RuleCategory{item}, true); err != nil {
+				t.Fatal(err)
+			}
+			m, err := rules.NewManager(store)
+			if err != nil || sourceForTest(t, m, source.ID).Status != "cached" || len(m.Categories()) != 1 {
+				t.Fatal("intact interrupted snapshot unavailable", err)
+			}
+			if _, err = store.DB.Exec(test.query); err != nil {
+				t.Fatal(err)
+			}
+			m, err = rules.NewManager(store)
+			if err != nil || sourceForTest(t, m, source.ID).Status != "cache_invalid" || len(m.Categories()) != 0 {
+				t.Fatal("invalid data offered for export", err)
+			}
+		})
 	}
 }

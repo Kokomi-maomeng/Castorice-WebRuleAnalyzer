@@ -62,8 +62,17 @@ export default function ScanSettings({
         aria-labelledby={`${modeID}-${scan.mode}`}
       >
         <Stack direction="row" sx={{ alignItems: "center", gap: 0.5, my: 1 }}>
-          <Typography variant="body2" color="text.secondary">
-            {scanModeDescriptions[scan.mode]}
+          <Typography
+            className="scan-mode-summary"
+            variant="body2"
+            color="text.secondary"
+          >
+            {/* Reserve the tallest description at the current width and language. */}
+            {Object.entries(scanModeDescriptions).map(([mode, description]) => (
+              <span key={mode} aria-hidden={mode !== scan.mode}>
+                {description}
+              </span>
+            ))}
           </Typography>
           <ContextHelp label={tr("查看扫描配置生效范围")}>
             {scan.mode === "interactive"

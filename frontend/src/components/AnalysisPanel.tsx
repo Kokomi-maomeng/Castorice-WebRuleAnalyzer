@@ -1,3 +1,5 @@
+import { useLogArchive } from "../hooks/useLogArchive";
+import OverflowTooltip from "./OverflowTooltip";
 import { locale, tr } from "../i18n";
 import { moveListFocus } from "../utils/selection";
 import ContextHelp from "./ContextHelp";
@@ -35,6 +37,9 @@ import {
 } from "@mui/material";
 import {
   ArticleRounded,
+  DownloadRounded,
+  ChevronLeftRounded,
+  ChevronRightRounded,
   PublicRounded,
   CheckCircleRounded,
   CloseRounded,
@@ -58,6 +63,7 @@ import type {
   ScanOptions,
   ScanTask,
   TaskEvent,
+  LogPage,
 } from "../types";
 import {
   active,
@@ -84,6 +90,7 @@ interface Props {
   filter: RequestFilter;
   setFilter: (f: RequestFilter) => void;
   logs: TaskEvent[];
+  archive?: LogPage;
   tab: number;
   setTab: (v: number) => void;
   logLevel: string;
@@ -280,7 +287,13 @@ export default function AnalysisPanel(p: Props) {
     describeScan(p.options, "", p.browserManaged),
   );
   const scanInfo = running ? recordedInfo : nextInfo;
-  const filteredLogs = p.logs.filter(
+  const archive = useLogArchive(t?.id, p.archive, p.notify);
+  const visible = archive.visible;
+  const logList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (logList.current) logList.current.scrollTop = 0;
+  }, [visible]);
+  const filteredLogs = (visible?.items ?? p.logs).filter(
     (l) =>
       l.id > cleared &&
       (logFilter
@@ -449,8 +462,8 @@ export default function AnalysisPanel(p: Props) {
           />
         </Tabs>
         {scanInfo && (
-          <Tooltip
-            describeChild
+          <OverflowTooltip
+            extra={!running && !!recordedInfo}
             title={
               !running && recordedInfo
                 ? `${nextInfo}\n${recordedInfo}`
@@ -464,7 +477,7 @@ export default function AnalysisPanel(p: Props) {
             >
               {scanInfo}
             </Typography>
-          </Tooltip>
+          </OverflowTooltip>
         )}
       </Box>
       {p.tab === 0 && (
@@ -631,7 +644,10 @@ export default function AnalysisPanel(p: Props) {
                 </MenuItem>
               ))}
             </TextField>
-            <Tooltip describeChild title={p.filter.type || undefined}>
+            <OverflowTooltip
+              selector=".MuiSelect-select"
+              title={p.filter.type || tr("全部")}
+            >
               <TextField
                 select
                 label={tr("类型")}
@@ -656,7 +672,7 @@ export default function AnalysisPanel(p: Props) {
                   </MenuItem>
                 ))}
               </TextField>
-            </Tooltip>
+            </OverflowTooltip>
             <TextField
               select
               label={tr("状态")}
@@ -738,7 +754,9 @@ export default function AnalysisPanel(p: Props) {
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ maxWidth: 240, overflowWrap: "anywhere" }}>
-                      <span className="domain-name">{req.hostname}</span>
+                      <OverflowTooltip title={req.hostname}>
+                        <span className="domain-name">{req.hostname}</span>
+                      </OverflowTooltip>
                     </TableCell>
                     <TableCell>{req.resource_type}</TableCell>
                     <TableCell
@@ -820,6 +838,7 @@ export default function AnalysisPanel(p: Props) {
           aria-labelledby="analysis-tab-logs"
         >
           <Stack
+            className="log-toolbar"
             direction="row"
             sx={{ mb: 2, gap: 1, alignItems: "center", flexWrap: "wrap" }}
           >
@@ -844,6 +863,56 @@ export default function AnalysisPanel(p: Props) {
             >
               {tr("当前 {0} 条", filteredLogs.length.toLocaleString(locale()))}
             </Typography>
+            {!!visible?.total && (
+              <>
+                {visible.total > 2000 && (
+                  <>
+                    <Typography variant="caption">
+                      {tr(
+                        "保留 {0} 条",
+                        visible.total.toLocaleString(locale()),
+                      )}
+                    </Typography>
+                    <IconButton
+                      disabled={archive.busy || !archive.canBack}
+                      aria-label={tr("更早的日志")}
+                      onClick={() => {
+                        setCleared(0);
+                        archive.back();
+                      }}
+                    >
+                      <ChevronLeftRounded />
+                    </IconButton>
+                    <IconButton
+                      disabled={archive.busy || !archive.canForward}
+                      aria-label={tr("较新的日志")}
+                      onClick={() => {
+                        setCleared(0);
+                        archive.forward();
+                      }}
+                    >
+                      <ChevronRightRounded />
+                    </IconButton>
+                  </>
+                )}
+                <Tooltip title={tr("导出全部保留日志")}>
+                  <span className="log-download">
+                    <IconButton
+                      aria-label={tr("导出全部保留日志")}
+                      disabled={archive.busy}
+                      onClick={archive.save}
+                    >
+                      <DownloadRounded />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </>
+            )}
+            {!!cleared && (
+              <Button size="small" onClick={() => setCleared(0)}>
+                {tr("恢复显示")}
+              </Button>
+            )}
             <Tooltip title={tr("清空当前显示")}>
               <IconButton
                 aria-label={tr("清空日志显示")}
@@ -874,6 +943,7 @@ export default function AnalysisPanel(p: Props) {
           </Stack>
           <Box
             className="scroll-region analysis-log-list"
+            ref={logList}
             tabIndex={0}
             role="region"
             aria-label={tr("扫描日志列表")}
@@ -958,9 +1028,7 @@ export default function AnalysisPanel(p: Props) {
                 {Object.entries({
                   [tr("请求 ID")]: detail.id,
                   [tr("时间")]: (
-                    <Tooltip describeChild title={date(detail.time)}>
-                      <time dateTime={detail.time}>{date(detail.time)}</time>
-                    </Tooltip>
+                    <time dateTime={detail.time}>{date(detail.time)}</time>
                   ),
                   URL: detail.url,
                   [tr("方法")]: detail.method,

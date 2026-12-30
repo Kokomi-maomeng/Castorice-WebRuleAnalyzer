@@ -155,6 +155,61 @@ export async function verifyEmptyWorkspace(page) {
   return layouts;
 }
 
+// A wrapped hint can move an entire column even when the outer cards line up.
+export async function verifyDefaultsLayout(page, resize = true) {
+  const original = page.viewportSize();
+  const groups = page.locator('.software-settings-dialog .defaults-group');
+  await groups.first().waitFor();
+  try {
+    for (const width of resize ? [1264, 790, 705, 670, 620, 390, 320] : [null]) {
+      if (resize) await page.setViewportSize({ width, height: 792 });
+      const pair = await groups.evaluateAll(nodes => nodes.map(group => {
+        const rect = el => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return { x, y, width, height, center: y + height / 2 };
+        };
+        const content = group.closest('.settings-content');
+        const style = getComputedStyle(content);
+        const available = content.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return {
+          available,
+          card: rect(group),
+          title: rect(group.querySelector('h3')),
+          hint: rect(group.querySelector('.MuiTypography-caption')),
+          fields: Array.from(group.querySelectorAll('.MuiFilledInput-root'), rect),
+        };
+      }));
+      assert.equal(pair.length, 2);
+      const [a, b] = pair;
+      const equal = (left, right, name) =>
+        assert(Math.abs(left - right) < 1, [width || 'native', name, left, right].join(' '));
+      for (const c of pair) {
+        assert.equal(c.fields.length, 2);
+        equal(c.title.center, c.hint.center, 'heading and caption');
+        equal(c.fields[0].x, c.fields[1].x, 'left edge');
+        equal(c.fields[0].width, c.fields[1].width, 'field width');
+        assert(c.fields[1].y >= c.fields[0].y + c.fields[0].height);
+      }
+      equal(a.card.width, b.card.width, 'card width');
+      if (a.available <= 570) {
+        equal(a.card.x, b.card.x, 'stacked cards');
+        assert(a.card.y + a.card.height < b.card.y);
+      } else {
+        equal(a.card.y, b.card.y, 'card top');
+        equal(a.card.height, b.card.height, 'card height');
+        equal(a.title.center, b.title.center, 'title centers');
+        equal(a.hint.center, b.hint.center, 'caption centers');
+        for (const i of [0, 1]) {
+          equal(a.fields[i].y, b.fields[i].y, 'field top ' + i);
+          equal(a.fields[i].height, b.fields[i].height, 'field height ' + i);
+        }
+      }
+    }
+  } finally {
+    if (resize) await page.setViewportSize(original);
+  }
+}
+
 export async function verifySettings(page) {
   const settings = dialog(page, '软件设置');
   const section = name => close(settings, name);
@@ -198,6 +253,7 @@ export async function verifySettings(page) {
   const [parent, child] = await Promise.all([section('主题风格').boundingBox(), section('显示模式').boundingBox()]);
   assert(child.x > parent.x && child.width < parent.width, 'Theme subsections are indented');
   await section('主题风格').click();
+  let firstRowOffset;
   for (const [name, numbers] of [['快速', 4], ['深度', 7], ['自行交互', 3]]) {
     const tab = settings.getByRole('tab', { name, exact: true });
     if (!await tab.isEnabled()) continue;
@@ -207,6 +263,8 @@ export async function verifySettings(page) {
     assert.equal(boxes.length, numbers + 3);
     const [dns, provider, proxy, first, second, third] = boxes;
     const near = (a, b) => Math.abs(a - b) < 1;
+    firstRowOffset ??= first.y - dns.y;
+    assert(near(first.y - dns.y, firstRowOffset), 'Changing scan mode keeps common rows in place');
     assert(boxes.slice(3, 3 + Math.min(4, numbers)).every(b => near(b.y, first.y)), name + ' first row');
     assert(dns.bottom < first.y && near(dns.y, proxy.y) && near(dns.y, provider.y));
     assert(near(dns.x, first.x) && near(provider.x, second.x) && near(proxy.x, third.x));
@@ -232,6 +290,7 @@ export async function verifySettings(page) {
   await checkThemeIcons();
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#006a6a');
   await section('数据与日志').click();
+  await verifyDefaultsLayout(page);
   const groups = settings.locator('.defaults-group');
   assert.deepEqual(await groups.evaluateAll(nodes => nodes.map(n =>
     [n.getAttribute('aria-label'), n.querySelectorAll('.settings-field').length]
@@ -243,7 +302,7 @@ export async function verifySettings(page) {
   }
   const [left, right] = await Promise.all([groups.first().boundingBox(), groups.last().boundingBox()]);
   assert(left.x < right.x && Math.abs(left.y - right.y) < 1, 'Export and logs sit side by side');
-  for (const name of ['默认显示日志级别', '默认导出格式', '默认策略组']) {
+  for (const name of ['默认显示日志级别', '默认导出格式', '策略组名称']) {
     await settings.getByLabel(name, {exact:true}).first().waitFor();
   }
   for (const width of [390, 320]) {
@@ -271,7 +330,7 @@ export async function verifyRuleLibrary(page, output) {
   };
   let cleared = 0;
   const routes = [
-    [/\/api\/rules\/sources$/, () => [{ ...source, status: cleared ? 'not_initialized' : 'ready', category_count: cleared ? 0 : 1 }]],
+    [/\/api\/rules\/sources(?:\?compact=true)?$/, () => [{ ...source, status: cleared ? 'not_initialized' : 'ready', category_count: cleared ? 0 : 1 }]],
     [/\/api\/rules\/categories\?/, () => cleared ? [] : [category]],
     [/\/api\/rules\/content\?/, () => category],
     [/\/api\/rules\/cache$/, (request) => {
@@ -294,6 +353,44 @@ export async function verifyRuleLibrary(page, output) {
     await close(page, '开源规则库').click();
     await library.getByRole('button', { name: /Example/ }).click();
     await editor.waitFor();
+    const filter = close(library, '规则来源筛选');
+    const card = close(library, '筛选 v2fly');
+    const sampling = await library.evaluateHandle(root => {
+      const state = { frames: 0, scroll: false, done: false };
+      function sample() {
+        if (state.done) return;
+        state.frames++;
+        for (const el of root.querySelectorAll('.library-filter, .library-filter *')) {
+          const style = getComputedStyle(el);
+          if ((/auto|scroll/.test(style.overflowY) && el.scrollHeight > el.clientHeight)
+            || (/auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth)) state.scroll = true;
+        }
+        requestAnimationFrame(sample);
+      }
+      sample();
+      return state;
+    });
+    await filter.click();
+    const checkbox = library.getByRole('checkbox', { name: 'v2fly', exact: true });
+    await checkbox.check();
+    assert.equal(await card.getAttribute('aria-pressed'), 'true');
+    await close(library, '取消所有筛选').click();
+    assert(!await checkbox.isChecked());
+    await page.keyboard.press('Escape');
+    assert.equal(await filter.getAttribute('aria-expanded'), 'false');
+    await card.click();
+    await filter.click();
+    assert(await checkbox.isChecked());
+    await library.locator('.library-toolbar').click();
+    assert.equal(await filter.getAttribute('aria-expanded'), 'false');
+    await page.waitForTimeout(360);
+    assert(await sampling.evaluate(state => {
+      state.done = true;
+      return state.frames > 1 && !state.scroll;
+    }), 'Filter animation exposed a scroll bar');
+    await sampling.dispose();
+    await card.click();
+    assert.equal(await card.getAttribute('aria-pressed'), 'false');
     const divider = library.getByRole('separator', { name: '调整规则分类列表宽度' });
     const [reader, panel, copy, toggle] = await Promise.all([
       editor.boundingBox(), settings.boundingBox(), close(library, '复制').boundingBox(), closePanel().boundingBox(),
@@ -380,26 +477,31 @@ export async function verifyRuleLibrary(page, output) {
     'The sidebar respects reduced motion');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openPanel().click();
-    await close(settings, '清理规则库').click();
-    const confirmation = dialog(page, '清理规则库');
+    await close(settings, '清除所有规则库').click();
+    const confirmation = dialog(page, '清除所有规则库');
     await close(confirmation, '取消').click();
     assert.equal(cleared, 0);
-    await close(settings, '清理规则库').click();
-    await close(confirmation, '确认清理').click();
+    const sourceCard = await settings.locator('.library-source').first().elementHandle();
+    await close(settings, '清除所有规则库').click();
+    await close(confirmation, '确认清除').click();
     await confirmation.waitFor({ state: 'hidden' });
+    assert(await sourceCard.evaluate(el => el.isConnected && el.offsetHeight > 0),
+      'Clearing the library unmounted its source cards');
+    await sourceCard.dispose();
     assert.equal(cleared, 1);
     await settings.getByRole('button', {name:'全部下载'}).waitFor();
-    assert(await close(settings, '清理规则库').isDisabled());
+    assert(await close(settings, '清除所有规则库').isDisabled());
     assert.equal(await emptyAction.count(), 0);
     await closePanel().click();
-    await emptyAction.waitFor();
-    await library.getByText('尚未下载规则库').waitFor();
+    assert.equal(await emptyAction.count(), 0);
+    await library.getByText('0 个分类', {exact:true}).waitFor();
+    assert.equal(await library.locator('.category-list').innerText(), '0 个分类');
     await editor.waitFor({ state: 'hidden' });
     assert.equal(await openPanel().innerText(), '展开规则库设置');
-    await emptyAction.click();
+    await openPanel().click();
     await closePanel().waitFor();
     assert.equal(await closePanel().innerText(), '收起规则库设置');
-    assert(await closePanel().evaluate(button => button === document.activeElement));
+    await settings.waitFor();
     await close(library, '关闭规则库').click();
     await library.waitFor({ state: 'hidden' });
   } finally {
@@ -433,7 +535,10 @@ export async function verifyResponsive(page, output) {
       await tab.click();
       await page.getByRole(label.test('帮助') ? 'region':'tabpanel', { name: label }).waitFor();
       if (label.source === '网络请求') {
-        const request = page.getByRole('region', { name: '网络请求列表' }).getByRole('row').nth(1);
+        const table = page.getByRole('region', { name: '网络请求列表' });
+        assert(await table.evaluate(node => node.scrollWidth <= node.clientWidth + 1),
+          `Request rows fit without horizontal scrolling at ` + JSON.stringify({ width, height, zoom }));
+        const request = table.getByRole('row').nth(1);
         if (await request.count() && await request.getAttribute('tabindex') === '0') {
           await request.press('Enter');
           await close(dialog(page, '请求详情'), '关闭请求详情').click();

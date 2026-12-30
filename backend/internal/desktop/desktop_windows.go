@@ -243,7 +243,7 @@ func Worker(gate string) error {
 		arguments += " --remote-debugging-address=127.0.0.1 --remote-debugging-port=" + strconv.Itoa(testPort)
 	}
 	_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", arguments)
-	service, err := app.Start(app.Options{Address: "127.0.0.1:0", DataDir: p.Data, SaveExport: p.SaveExport})
+	service, err := app.Start(app.Options{Address: "127.0.0.1:0", DataDir: p.Data, SaveExport: p.SaveExport, SaveLogs: p.SaveLogs})
 	if err != nil {
 		return err
 	}

@@ -5,13 +5,13 @@ Castorice-WebRuleAnalyzer 自身代码为 MIT。以下为本次锁定依赖的�
 | 组件 | 许可证 | 上游 |
 | --- | --- | --- |
 | Go / 标准库 | BSD-3-Clause | https://go.dev/LICENSE |
-| chromedp / cdproto / sysutil | MIT | https://github.com/chromedp/chromedp |
+| chromedp / cdproto | MIT | https://github.com/chromedp/chromedp |
 | jchv/go-webview2 / go-winloader | MIT | https://github.com/jchv/go-webview2 |
 | Microsoft WebView2 Loader（内嵌 SDK 组件） | Microsoft WebView2 SDK 许可，原文随运行包附带 | https://developer.microsoft.com/microsoft-edge/webview2/ |
 | modernc.org/sqlite / libc | BSD-3-Clause（底层 SQLite 公有领域） | https://pkg.go.dev/modernc.org/sqlite |
 | golang.org/x/net / x/text / x/sys | BSD-3-Clause | https://go.googlesource.com/net |
 | go.yaml.in/yaml/v3 | MIT / Apache-2.0 | https://github.com/yaml/go-yaml |
-| gorilla/websocket（仅测试站） | BSD-2-Clause | https://github.com/gorilla/websocket |
+| gorilla/websocket（Windows 浏览器退出与测试站） | BSD-2-Clause | https://github.com/gorilla/websocket |
 | React / ReactDOM | MIT | https://github.com/facebook/react |
 | Material UI / Icons | MIT | https://github.com/mui/material-ui |
 | Emotion | MIT | https://github.com/emotion-js/emotion |

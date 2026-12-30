@@ -45,7 +45,7 @@ func (s *Store) History(q string, limit, offset int) (HistoryPage, error) {
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM scans WHERE status NOT IN ('starting','running','stopping')`).Scan(&result.FinishedCount); err != nil {
 		return result, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT payload FROM scans`+where+` ORDER BY started DESC LIMIT ? OFFSET ?`, search, limit, offset)
+	rows, err := tx.QueryContext(ctx, `SELECT payload FROM scans`+where+` ORDER BY started DESC,id DESC LIMIT ? OFFSET ?`, search, limit, offset)
 	if err != nil {
 		return result, err
 	}

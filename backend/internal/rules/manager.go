@@ -88,28 +88,56 @@ func NewManager(store *storage.Store, options ...Option) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+	groups := make(map[string][]model.RuleCategory)
 	for _, c := range categories {
-		if _, known := m.sources[c.Source]; !known {
+		groups[c.Source] = append(groups[c.Source], c)
+	}
+	for id, s := range m.sources {
+		group := groups[id]
+		if !validSnapshot(s, group) {
+			s.Status = "cache_invalid"
+			if s.CategoryCount <= 0 {
+				s.CategoryCount = len(group)
+			}
+			s.Error = "分类缓存损坏，请重新同步"
+			s.LoadedCount = 0
+			m.sources[id] = s
 			continue
 		}
-		c.Broad = Broad(c.Name)
-		valid := true
-		for _, r := range c.Rules {
-			if _, err := Normalize(r); err != nil {
-				valid = false
-				break
-			}
-		}
-		if valid {
+		for _, c := range group {
+			c.Broad = Broad(c.Name)
 			m.categories[c.ID] = c
-		} else {
-			s := m.sources[c.Source]
-			s.Status = "cache_invalid"
-			s.Error = "分类缓存损坏，请重新同步"
-			m.sources[s.ID] = s
 		}
 	}
 	return m, nil
+}
+
+func validSnapshot(s model.RuleSource, group []model.RuleCategory) bool {
+	if s.Status == "cache_invalid" || len(group) != s.CategoryCount || (len(group) > 0) != (s.Version != "") {
+		return false
+	}
+	loaded := 0
+	for _, c := range group {
+		if c.Name == "" || c.ID != s.ID+":"+c.Name || c.Version != s.Version || c.RuleCount != len(c.Rules) {
+			return false
+		}
+		if c.Loaded {
+			loaded++
+		} else if len(c.Rules) > 0 {
+			return false
+		}
+		for _, r := range c.Rules {
+			if _, err := Normalize(r); err != nil {
+				return false
+			}
+			for _, origin := range r.Origins {
+				if origin.Source != s.ID || origin.Version != s.Version {
+					return false
+				}
+			}
+		}
+	}
+	return loaded == s.LoadedCount
 }
 
 func (m *Manager) Sources() []model.RuleSource {
@@ -135,6 +163,9 @@ func (m *Manager) Category(id string) (model.RuleCategory, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	c, ok := m.categories[id]
+	if ok {
+		c.LicenseURL = m.sources[c.Source].LicenseURL
+	}
 	return c, ok
 }
 
@@ -313,17 +344,22 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 		m.mu.Unlock()
 		return m.fail(source, err)
 	}
+	m.replaceSource(source, categories)
+	m.mu.Unlock()
+	return nil
+}
+
+// Caller holds m.mu and has committed the replacement.
+func (m *Manager) replaceSource(source model.RuleSource, categories []model.RuleCategory) {
 	for key, c := range m.categories {
-		if c.Source == id {
+		if c.Source == source.ID {
 			delete(m.categories, key)
 		}
 	}
 	for _, c := range categories {
 		m.categories[c.ID] = c
 	}
-	m.sources[id] = source
-	m.mu.Unlock()
-	return nil
+	m.sources[source.ID] = source
 }
 
 func (m *Manager) sourceLicense(ctx context.Context, source model.RuleSource, version string) (string, string, error) {
@@ -358,7 +394,17 @@ func (m *Manager) fail(s model.RuleSource, err error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	old := m.sources[s.ID]
-	old.Status = "error"
+	var installed []model.RuleCategory
+	for _, c := range m.categories {
+		if c.Source == s.ID {
+			installed = append(installed, c)
+		}
+	}
+	if !validSnapshot(old, installed) || s.Status == "cache_invalid" {
+		old.Status = "cache_invalid"
+	} else {
+		old.Status = "error"
+	}
 	old.Error = "规则缓存写入失败: " + err.Error()
 	m.sources[s.ID] = old
 	return err
@@ -606,6 +652,28 @@ func (m *Manager) Load(ctx context.Context, id string) (model.RuleCategory, erro
 	m.categories[id] = c
 	m.sources[s.ID] = s
 	return c, nil
+}
+
+// ClearSource resets a single snapshot. Only publish the change after SQLite
+// commits both the default metadata and the removal of its categories.
+func (m *Manager) ClearSource(id string) error {
+	if !m.operation.TryLock() {
+		return errors.New("规则库正在操作，暂时不能清理")
+	}
+	defer m.operation.Unlock()
+	for _, source := range defaults() {
+		if source.ID != id {
+			continue
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if err := m.store.SaveSource(source, nil, true); err != nil {
+			return err
+		}
+		m.replaceSource(source, nil)
+		return nil
+	}
+	return errors.New("未知规则源")
 }
 
 func (m *Manager) Clear() error {

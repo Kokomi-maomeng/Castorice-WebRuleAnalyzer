@@ -124,3 +124,60 @@ func TestCrashRecoveryUpdatesDetailsAndKeepsRetainedEvents(t *testing.T) {
 		t.Fatal("compaction lost task", err)
 	}
 }
+
+func TestLegacyAndNewSortKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "sort.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamps := []string{"2026-01-02T00:00:01Z", "2026-01-02T00:00:01.1Z", "2026-01-02T00:00:01.1001Z", "2026-01-02T00:00:01.100100000Z", "2026-01-02T01:00:02+01:00"}
+	for i, stamp := range stamps {
+		id := string(rune('a' + i))
+		at, e := time.Parse(time.RFC3339Nano, stamp)
+		if e != nil {
+			t.Fatal(e)
+		}
+		task := model.ScanTask{ID: id, Status: "completed", StartedAt: at, TargetURL: "https://example.test"}
+		requests := []model.NetworkRequest{{ID: id, TaskID: "a", Time: at}}
+		if err = s.Save(task, requests, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func() {
+		tasks, err := s.ListScans(5)
+		if err != nil || len(tasks) != 5 {
+			t.Fatal(err)
+		}
+		for i, r := range "edcba" {
+			page, e := s.History("", 1, i)
+			if e != nil || len(page.Items) != 1 {
+				t.Fatal(i, e)
+			}
+			req, _, e := s.Requests("a", RequestFilter{Offset: i, Limit: 1})
+			if e != nil || len(req) != 1 || req[0].ID != string(r) || page.Items[0].ID != string(r) || tasks[i].ID != string(r) {
+				t.Fatal(i, e, req, page.Items[0].ID)
+			}
+		}
+	}
+	check()
+	for i, stamp := range stamps {
+		id := string(rune('a' + i))
+		if _, err = s.DB.Exec("UPDATE scans SET started=? WHERE id=?", stamp, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.DB.Exec("UPDATE requests SET time=? WHERE id=?", stamp, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.DB.Exec("PRAGMA user_version=0"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	check()
+}

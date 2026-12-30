@@ -61,12 +61,12 @@ func (r *runtimeTask) startLiveIcons(ctx context.Context, session scanBrowser) c
 	r.live = live
 	r.rootTab.iconTarget = string(target.TargetID)
 	r.rootTab.readIcon = func(ctx context.Context, id network.RequestID, svg bool) ([]byte, error) {
-		exec := cdp.WithExecutor(ctx, target)
 		if svg {
-			return network.GetResponseBody(id).Do(exec)
+			data, err := cdp.Call(ctx, target, network.GetResponseBody, network.GetResponseBodyParams{RequestID: id})
+			return data.Body, err
 		}
-		data, _, _, err := audits.GetEncodedResponse(id, audits.GetEncodedResponseEncodingPng).Do(exec)
-		return data, err
+		data, err := cdp.Call(ctx, target, audits.GetEncodedResponse, audits.GetEncodedResponseParams{RequestID: id, Encoding: audits.GetEncodedResponseEncodingPng})
+		return data.Body, err
 	}
 	r.mu.Unlock()
 	go live.run(ctx, r, address)

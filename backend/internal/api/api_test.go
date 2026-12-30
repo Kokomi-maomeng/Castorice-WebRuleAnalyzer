@@ -341,3 +341,181 @@ func TestTopLevelGUIFromOtherSiteAllowedButAPIRemainsDenied(t *testing.T) {
 		}
 	}
 }
+
+func TestRulePanelPreference(t *testing.T) {
+	s, _ := testAPI(t)
+	const endpoint = "/api/settings/rule-panel"
+	check := func(body string, token bool, status int, collapsed bool) {
+		t.Helper()
+		resp := request(t, s, "PUT", endpoint, body, token)
+		defer resp.Body.Close()
+		settings, err := s.Store.Settings()
+		if err != nil || resp.StatusCode != status || settings.RulePanelCollapsed != collapsed || settings.Scan.Mode != "quick" {
+			t.Fatalf("body %q: status %d settings %+v err %v", body, resp.StatusCode, settings, err)
+		}
+	}
+	check(`{"collapsed":true}`, false, 403, false)
+	check(`{"collapsed":true}`, true, 200, true)
+	check(`{}`, true, 400, true)
+	check(`{"collapsed":"false"}`, true, 400, true)
+	check(`{"collapsed":null}`, true, 400, true)
+	stale := model.DefaultSettings()
+	stale.Theme = "dark"
+	data, _ := json.Marshal(stale)
+	resp := request(t, s, "PUT", "/api/settings", string(data), true)
+	resp.Body.Close()
+	settings, err := s.Store.Settings()
+	if resp.StatusCode != 200 || err != nil || !settings.RulePanelCollapsed || settings.Theme != "dark" {
+		t.Fatal(resp.StatusCode, settings, err)
+	}
+	check(`{"collapsed":false}`, true, 200, false)
+}
+
+func TestDeleteSingleRuleSource(t *testing.T) {
+	s, _ := testAPI(t)
+	for _, item := range s.Rules.Sources() {
+		item.Version, item.Status, item.CategoryCount, item.LoadedCount = "test", "ready", 1, 1
+		category := model.RuleCategory{ID: item.ID + ":example", Source: item.ID, Name: "example", Version: item.Version, Loaded: true, Raw: "example.test"}
+		if err := s.Store.SaveSource(item, []model.RuleCategory{category}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopen := func() *rules.Manager {
+		t.Helper()
+		manager, err := rules.NewManager(s.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return manager
+	}
+	s.Rules = reopen()
+	remove := func(id string, token bool, status int) {
+		t.Helper()
+		resp := request(t, s, "DELETE", "/api/rules/sources/"+id, "", token)
+		defer resp.Body.Close()
+		if resp.StatusCode != status {
+			t.Fatal(id, resp.StatusCode)
+		}
+	}
+	remove("v2fly", false, 403)
+	remove("unknown", true, 400)
+	if len(reopen().Categories()) != 3 {
+		t.Fatal("unrelated data changed")
+	}
+	remove("v2fly", true, 200)
+	for _, manager := range []*rules.Manager{s.Rules, reopen()} {
+		for _, source := range manager.Sources() {
+			_, present := manager.Category(source.ID + ":example")
+			if source.ID == "v2fly" {
+				if present || source.Version != "" || source.CategoryCount != 0 {
+					t.Fatal(source)
+				}
+			} else if !present || source.Version != "test" || source.CategoryCount != 1 {
+				t.Fatal(source)
+			}
+		}
+	}
+}
+
+func TestSettingsConcurrentFormAndPanel(t *testing.T) {
+	s, _ := testAPI(t)
+	get := func() settingsForm {
+		r := request(t, s, "GET", "/api/settings", "", false)
+		defer r.Body.Close()
+		var reply struct{ Data settingsForm }
+		if err := json.NewDecoder(r.Body).Decode(&reply); err != nil || reply.Data.Revision == "" {
+			t.Fatal(err)
+		}
+		return reply.Data
+	}
+	put := func(form settingsForm, want int) {
+		b, _ := json.Marshal(form)
+		r := request(t, s, "PUT", "/api/settings", string(b), true)
+		defer r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("status %d, want %d", r.StatusCode, want)
+		}
+	}
+	a := get()
+	if err := s.Store.SaveScanMode("explore"); err != nil {
+		t.Fatal(err)
+	}
+	a.Theme = "dark"
+	put(a, 409)
+	a.Revision = ""
+	put(a, 409)
+	latest := get()
+	if latest.Scan.Mode != "explore" || latest.Theme != "light" {
+		t.Fatal(latest)
+	}
+	if err := s.Store.SaveRulePanel(true); err != nil {
+		t.Fatal(err)
+	}
+	latest.Theme = a.Theme
+	put(latest, 200)
+	if got := get(); !got.RulePanelCollapsed || got.Scan.Mode != "explore" || got.Theme != "dark" {
+		t.Fatal(got)
+	}
+	if _, ok, err := s.Store.SaveSettingsIfCurrent(a.Settings, latest.Settings); err != nil || ok {
+		t.Fatal("stale writer", ok, err)
+	}
+}
+
+func TestHistoryLogPagesExportAndMissingSubresources(t *testing.T) {
+	s, _ := testAPI(t)
+	task := model.ScanTask{ID: "history", StartedAt: time.Now(), Status: "completed"}
+	get := func(path string, want int) []byte {
+		r := request(t, s, "GET", "/api/scans/history/"+path, "", false)
+		defer r.Body.Close()
+		data, err := io.ReadAll(r.Body)
+		if err != nil || r.StatusCode != want {
+			t.Fatal(path, r.StatusCode, err)
+		}
+		return data
+	}
+	if err := s.Store.Save(task, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"domains", "requests", "logs", "logs/page", "logs/download"}
+	for _, path := range paths {
+		get(path, 200)
+	}
+	var events []model.Event
+	for i := int64(1); i <= 2101; i++ {
+		events = append(events, model.Event{TaskID: task.ID, ID: i, Level: "INFO", Message: "log"})
+	}
+	if err := s.Store.Save(task, nil, nil, events); err != nil {
+		t.Fatal(err)
+	}
+	for cursor, n := range map[string]int{"": 2000, "?before=102": 101, "?before=1": 0} {
+		var reply struct{ Data storage.EventPage }
+		if err := json.Unmarshal(get("logs/page"+cursor, 200), &reply); err != nil {
+			t.Fatal(err)
+		}
+		p := reply.Data
+		if len(p.Items) != n || p.Total != 2101 || p.First != 1 || p.Last != 2101 {
+			t.Fatal(cursor, len(p.Items), p.Total, p.First, p.Last)
+		}
+		if n == 2000 && (p.Items[0].ID != 102 || p.Items[1999].ID != 2101) {
+			t.Fatal("latest page incomplete")
+		}
+	}
+	get("logs/page?before=-1", 400)
+	text := get("logs/download", 200)
+	if strings.Count(string(text), "[INFO] log\n") != 2101 {
+		t.Fatal("incomplete log file")
+	}
+	var local strings.Builder
+	s.SaveLogs = func(write func(io.Writer) error) (string, error) { return "logs.txt", write(&local) }
+	resp := request(t, s, "POST", "/api/scans/history/logs/save", "", true)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || local.String() != string(text) {
+		t.Fatal("desktop and browser logs differ")
+	}
+	if _, err := s.Store.DB.Exec("DELETE FROM scans WHERE id=?", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		get(path, 404)
+	}
+}

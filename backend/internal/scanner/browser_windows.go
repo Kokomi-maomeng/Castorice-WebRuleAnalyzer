@@ -18,6 +18,7 @@ import (
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/winjob"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 	"github.com/gorilla/websocket"
 	"golang.org/x/sys/windows"
 )
@@ -68,13 +69,12 @@ func openScanBrowser(ctx context.Context, launch browserLaunch) (scanBrowser, er
 		return scanBrowser{}, browserFailure("browser_cdp_failed", "无法验证采集浏览器的 CDP 会话", err)
 	}
 	endpoint = readyEndpoint
-	allocCtx, cancelAllocator := chromedp.NewRemoteAllocator(context.WithoutCancel(ctx), endpoint, chromedp.NoModifyURL)
-	tabCtx, cancelTab := chromedp.NewContext(allocCtx, quietBrowser, chromedp.WithTargetID(tabID),
-		chromedp.WithBrowserOption(chromedp.WithDialTimeout(2*time.Second)))
+	allocCtx, cancelAllocator := remote.NewAllocator(context.WithoutCancel(ctx), endpoint, remote.WithDialTimeout(2*time.Second))
+	tabCtx, cancelTab := chromedp.NewContext(allocCtx, quietBrowser, chromedp.WithTargetID(tabID))
 	// The remote allocator uses the first Run context for the websocket lifetime.
 	// Cancel it on startup failure, then give scan actions their own cancel scope.
 	stopFailedAttach := context.AfterFunc(attachCtx, cancelAllocator)
-	err = chromedp.Run(tabCtx)
+	err = chromedp.Do(tabCtx)
 	if !stopFailedAttach() && err == nil {
 		err = attachCtx.Err()
 	}

@@ -137,7 +137,7 @@ func TestMergeAndCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.ObservedDomains != 2 || out.FinalRules != 4 || out.AddedRules != 3 || out.DuplicateOrCovered != 2 {
+	if out.ObservedDomains != 2 || out.FinalRules != 4 || out.AddedRules != 3 || out.DuplicateOrCovered != 1 {
 		t.Fatalf("wrong actual stats: %+v", out)
 	}
 	if strings.Contains(out.Content, "DOMAIN,a.example.com,") {
@@ -254,5 +254,32 @@ func TestLargeExportRetainsAllEntries(t *testing.T) {
 	}
 	if !strings.Contains(out.Content, "d29999.example.com") {
 		t.Fatal("last entry missing")
+	}
+}
+
+func TestPinnedAttribution(t *testing.T) {
+	var categories []model.RuleCategory
+	repos := map[string]string{"metacubex": "MetaCubeX/meta-rules-dat", "v2fly": "v2fly/domain-list-community", "blackmatrix7": "blackmatrix7/ios_rule_script"}
+	for id, repo := range repos {
+		file := "data/" + id
+		c := cat(model.RuleEntry{Type: model.Domain, Value: id + ".example.org"})
+		c.Source, c.Version, c.Path, c.ID = id, "data-rev", file, id+":app"
+		c.LicenseURL = "https://github.com/" + repo + "/blob/license-rev/LICENSE"
+		c.Rules[0].Origins = []model.RuleOrigin{{Source: id, Category: "app", File: file, Version: c.Version}}
+		categories = append(categories, c)
+	}
+	for _, language := range []string{"zh-CN", "en"} {
+		j := job()
+		j.Language = language
+		j.Mode = "merged"
+		out, err := Build(j, nil, categories)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range categories {
+			if !strings.Contains(out.Attribution, c.LicenseURL) || !strings.Contains(out.Attribution, repos[c.Source]+"/blob/data-rev/"+c.Path) {
+				t.Fatal("missing pinned links", c.Source, out.Attribution)
+			}
+		}
 	}
 }

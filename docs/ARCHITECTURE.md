@@ -93,22 +93,42 @@ SQLite WAL、busy_timeout、单连接事务；任务、请求、域名、事件�
 | GET /api/scans/{id}/domains | 观察域名和关联请求 ID |
 | GET /api/scans/{id}/requests | `host/method/type/status/limit/offset` 过滤分页，`exact_host=true` 使用完整主机名 |
 | GET /api/scans/{id}/events | SSE `update` 任务快照及心跳 |
-| GET /api/scans/{id}/logs | `after` 增量结构化日志 |
-| GET /api/rules/sources | 状态、许可证、Commit、更新时间 |
+| GET /api/scans/{id}/logs | `after=0` 取最近 2,000 条，正数取该 ID 后至多 2,000 条 |
+| GET /api/scans/{id}/logs/page | 结束后读取最近一页。传 `before` 读取严格小于该 ID 的一页，返回 `items, total, first_id, last_id` |
+| GET /api/scans/{id}/logs/download | 下载全部保留日志。成功返回 UTF-8 TXT，按 512 条一批读取 |
+| POST /api/scans/{id}/logs/save | 桌面版写入导出目录，返回 `path` |
+| GET /api/rules/sources | 状态、许可证、Commit、更新时间。轮询传 `compact=true` 省略许可正文 |
+| GET /api/rules/sources/{source}/license | 按需获取本地来源和许可正文，按来源、版本和许可证地址区分 |
 | GET /api/rules/categories | 真实分类索引，`q` 搜索 |
 | POST /api/rules/check | `{source}` 手动检查提交号和时间，不下载规则文件 |
 | POST /api/rules/sync | `{source}` 下载或手动更新 |
 | POST /api/rules/load | `{id}` 加载按需分类 |
-| DELETE /api/rules/cache | 清理可重新下载的规则缓存 |
+| DELETE /api/rules/sources/{source} | 仅重置指定来源和分类，返回最新来源列表 |
+| DELETE /api/rules/cache | 清除所有规则库的本地缓存，返回 `cleared` 和重置后的 `sources` |
 | DELETE /api/browser/sessions | 空闲时清理本程序残留会话 |
 | POST /api/export | ExportJob，返回内容、逐条来源、统计、来源说明 |
 | GET / PUT /api/settings | 读取、校验和保存设置，含显示模式 `theme` 和主题色 `theme_color` |
+| PUT /api/settings/rule-panel | `{collapsed: boolean}` 仅保存规则库侧栏偏好。随原数据目录迁移，整表设置表单不改写该项 |
 | PUT /api/settings/scan-mode | 主界面切换扫描模式时只保存 `scan.mode`，不修改其他设置 |
 | PUT /api/settings/theme | 单独更新显示模式，保留已有主题色 |
 | GET /api/storage | SQLite 占用及可回收空间 |
 | POST /api/storage/compact | 在空闲时压缩 SQLite |
 
 界面通过活动任务接口定位正在运行的扫描，因此查看历史时仍可停止该任务。可见的历史窗口在当前页有活动任务时每 1.2 秒更新，否则每 5 秒更新。窗口重新获得焦点时立即检查。搜索、翻页和关闭取消旧请求，删除确认期间暂停刷新。
+
+### 调用约定与失败恢复
+
+JSON 成功响应为 `{"data":...}`。失败响应为 `{"error":{"code":"…","message":"…"}}`，部分含 `diagnostic`。客户端根据 HTTP 状态和 `code` 分支，避免匹配中文提示。事件流和文件下载有各自的内容格式。所有写操作需先取本次进程的 `/api/session`，通过 `X-Castorice-Token` 传入令牌。不要记录令牌和完整请求地址。仅在可信回环服务或已配置访问控制的入口调用。
+
+| 操作 | 行为与恢复 |
+| --- | --- |
+| 校验地址与开始采集 | POST `/api/scans/target` 传 `{"url":"https://example.com"}` 查看解析结果。POST `/api/scans` 成功为 201，使用 `data.id` 查询。409 `scan_busy` 时读取活动任务。写操作超时应先检查任务，避免重复启动 |
+| 任务与结果 | 详情、日志、请求和域名对不存在的任务返回 404 `not_found`。存在但为空时返回 200。结束后以 `logs/page` 覆盖实时缓存。409 `logs_pending` 表示仍在保存。每次用本页第一条 ID 向前翻页，直至 `first_id` |
+| 写设置 | 读取后将 `revision` 与修改后的完整设置一起交回。409 `settings_conflict` 时重新读取，合并不同字段，用户确认同一字段冲突后再提交。无修订号的旧客户端只允许在采集模式一致时全量保存，其他字段仍可能相互覆盖。新客户端务必保留修订号。侧栏走独立接口 |
+| 规则与导出 | `q` 最多 512 个 UTF-8 字节，400 `invalid_query` 时缩短查询。合并时传 `category_ids` 和对应的 `category_versions`，值为 `version:content_hash`，空摘要仍保留冒号。409 `rules_changed` 和 400 `category_unavailable` 时重新读取当前目录和预览。422 `export_too_large` 时缩小选择 |
+| 连接和并发 | 403 `token_required` 重新获取会话。503 `operation_busy` 按 `Retry-After` 延迟。普通请求预算 28 秒，检查来源 35 秒，加载分类 95 秒，同步 610 秒，写出日志 110 秒。504 `operation_timeout` 后先查状态。SSE 断开时回读任务详情和结果 |
+
+在新检出中先按 README 生成前端。`node scripts/verify-local.mjs chrome` 会启动单独的数据目录、随机回环端口和隔离的测试站，适合自动化验收。下面的域名示例会访问外网。
 
 ### 在独立回环服务中读写 API
 

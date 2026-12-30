@@ -5,6 +5,27 @@
   margin: 16px;
 }
 
+#export-dialog-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.export-title > .MuiIconButton-root {
+  flex: none;
+}
+@container application (max-width: 410px) {
+  .export-title .export-toggle-label {
+    display: none;
+  }
+  .export-dialog .export-title .MuiButton-startIcon {
+    display: inline-flex;
+    margin: 0;
+  }
+  .export-title .MuiButton-endIcon {
+    margin-inline-start: 1px;
+  }
+}
 .export-dialog .export-settings-collapse {
   flex: none;
 }
@@ -80,7 +101,7 @@
     color var(--motion-quick) var(--motion-ease),
     transform var(--motion-quick) var(--motion-ease);
 }
-.export-dialog .suffix-option:has(:focus-visible) {
+.export-dialog .suffix-option:focus-within {
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }
@@ -140,13 +161,22 @@
     transform: scale(0.975);
   }
 }
-.export-dialog .clash-options:has(:focus-visible) {
+.export-dialog .clash-options:focus-within {
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }
 
 /* The same ButtonBase ripple as a domain entry, bounded by the table row.
    The checkbox stays above the hit area and gets its own feedback. */
+.export-dialog .preview-row .MuiChip-root {
+  height: auto;
+  min-height: 32px;
+}
+.export-dialog .preview-row .MuiChip-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 3px;
+}
 .export-dialog .preview-row {
   position: relative;
   isolation: isolate;
@@ -207,7 +237,7 @@
 }
 
 .preview-row:focus-visible,
-.preview-row:has(:focus-visible) {
+.preview-row:focus-within {
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }
@@ -251,6 +281,15 @@
 
 .export-save-controls .MuiButton-root {
   flex: none;
+  min-height: 40px;
+}
+
+/* Switching from verification to copy must leave the adjacent input still. */
+.export-save-controls[data-merged="true"] .export-copy-action {
+  min-width: 10.25em;
+}
+.export-save-controls[data-merged="true"]:lang(en) .export-copy-action {
+  min-width: 13.75em;
 }
 
 @container application (max-width: 700px) {
@@ -262,7 +301,7 @@
   }
 }
 
-@container application (max-width:520px) {
+@container application (max-width: 520px) {
   .export-category-row .export-download-library {
     min-width: 0;
     padding-inline: 8px;
@@ -296,6 +335,7 @@
   }
 
   .export-actions .export-save-controls .export-filename {
+    width: 100%;
     flex: 1;
   }
   .export-save-controls .MuiButton-root {
@@ -305,5 +345,38 @@
   }
   .export-save-controls .MuiButton-startIcon {
     display: none;
+  }
+}
+
+/* A second row keeps the filename editable even with long action labels. */
+@container application (max-width: 355px) {
+  .export-actions .export-save-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .export-save-controls .export-filename {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .export-actions .export-save-controls .MuiButton-root {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2;
+    padding-inline: 2px;
+  }
+}
+@container application (max-width: 460px) {
+  .export-actions .export-save-controls[data-merged="true"]:lang(en) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .export-save-controls[data-merged="true"]:lang(en) .export-filename {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .export-save-controls[data-merged="true"]:lang(en) .MuiButton-root {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2;
   }
 }

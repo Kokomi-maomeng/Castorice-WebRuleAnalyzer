@@ -50,7 +50,7 @@ Extract the folder to a writable location and run Castorice-WebRuleAnalyzer.exe.
 
 The app follows the Windows display language by default. Chinese systems use Simplified Chinese. All other systems use English. Open Settings → Language, choose a language and select Save settings. On a Chinese interface, open 软件设置 → 语言, choose English and select Save settings.
 
-[用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md) · [构建信息](BUILD-INFO.json) · [校验值](SHA256SUMS.txt)
+[English](docs/QUICKSTART.md) · [用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md) · [构建信息](BUILD-INFO.json) · [校验值](SHA256SUMS.txt)
 "@
 & (Join-Path $PSScriptRoot 'copy-release-docs.ps1') -PackageDirectory $packageDir
 foreach ($old in @('TEST-REPORT.md', '用户运行说明.md', 'THIRD-PARTY-NOTICES.md')) {

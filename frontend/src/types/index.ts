@@ -16,6 +16,8 @@ export interface ScanOptions {
   browser_path: string;
 }
 export interface Settings {
+  revision?: string;
+  rule_panel_collapsed?: boolean;
   language?: "system" | "zh-CN" | "en";
   scan: ScanOptions;
   theme: "light" | "dark" | "system";
@@ -104,6 +106,12 @@ export interface NetworkRequest {
   state: string;
   failure?: string;
   first_domain: boolean;
+}
+export interface LogPage {
+  items: TaskEvent[];
+  total: number;
+  first_id: number;
+  last_id: number;
 }
 export interface TaskEvent {
   id: number;

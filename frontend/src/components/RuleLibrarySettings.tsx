@@ -1,10 +1,26 @@
 import { tr } from "../i18n";
-import { Tooltip } from "@mui/material";
-import { Box, Button, Link, Stack, Typography } from "@mui/material";
-import { DeleteOutlineRounded, BalanceRounded } from "@mui/icons-material";
+import OverflowTooltip from "./OverflowTooltip";
+import {
+  Box,
+  Button,
+  ButtonBase,
+  Link,
+  Stack,
+  Typography,
+} from "@mui/material";
+import {
+  CheckCircleRounded,
+  DeleteOutlineRounded,
+  BalanceRounded,
+} from "@mui/icons-material";
+import { alpha } from "@mui/material/styles";
 import type { RuleSource } from "../types";
 import { date } from "../utils/format";
-import { sourceSummary, type RuleUpdates } from "../hooks/useRuleUpdates";
+import {
+  isDownloaded,
+  sourceSummary,
+  type RuleUpdates,
+} from "../hooks/useRuleUpdates";
 import {
   CheckSources,
   DownloadMissing,
@@ -17,14 +33,16 @@ export default function RuleLibrarySettings({
   id,
   sources,
   updates,
-  clearing,
   onClear,
+  selected,
+  toggle,
 }: {
   id: string;
   sources: RuleSource[];
   updates: RuleUpdates;
-  clearing: boolean;
-  onClear: () => void;
+  onClear: (id?: string) => void;
+  selected: string[];
+  toggle: (id: string) => void;
 }) {
   return (
     <Box
@@ -48,51 +66,99 @@ export default function RuleLibrarySettings({
         >
           {tr("规则库设置")}
         </Typography>
-        <DownloadMissing updates={updates} disabled={clearing} />
-        <CheckSources updates={updates} disabled={clearing} />
-        <Tooltip
-          describeChild
+        <DownloadMissing reserve updates={updates} />
+        <CheckSources updates={updates} />
+        <OverflowTooltip
+          selector=".library-clear-text"
           title={
-            clearing ||
-            updates.active ||
-            !sources.some((s) => s.category_count > 0)
+            updates.active || !sources.some((s) => s.category_count > 0)
               ? ""
-              : tr("清理规则库")
+              : tr("清除所有规则库")
           }
         >
           <Button
             className="library-clear"
             color="error"
             size="small"
-            aria-label={tr("清理规则库")}
+            aria-label={tr("清除所有规则库")}
             disabled={
-              clearing ||
-              !!updates.active ||
-              !sources.some((s) => s.category_count > 0)
+              !!updates.active || !sources.some((s) => s.category_count > 0)
             }
             startIcon={<DeleteOutlineRounded />}
-            onClick={onClear}
+            onClick={() => onClear()}
           >
-            <span className="library-clear-text">{tr("清理规则库")}</span>
+            <span className="library-clear-text">{tr("清除所有规则库")}</span>
           </Button>
-        </Tooltip>
+        </OverflowTooltip>
       </Stack>
       {sources.map((source) => {
         const summary = sourceSummary(source);
+        const downloaded = isDownloaded(source);
+        const chosen = selected.includes(source.id);
+        const heading = (
+          <>
+            <span className="library-source-title">{source.name}</span>
+            <CheckCircleRounded
+              color="primary"
+              className="library-source-check"
+            />
+          </>
+        );
         const license =
           source.license_url || source.repository + "/blob/HEAD/LICENSE";
         return (
           <Stack
             className="library-source"
             key={source.id}
-            sx={{ borderColor: "divider" }}
+            data-selectable={downloaded}
+            data-selected={chosen}
+            onClick={
+              downloaded
+                ? (event) => {
+                    if (!(event.target as Element).closest("button, a"))
+                      toggle(source.id);
+                  }
+                : undefined
+            }
+            sx={(theme) => ({
+              borderColor: chosen ? "primary.main" : "divider",
+              bgcolor: chosen
+                ? alpha(
+                    theme.palette.primary.main,
+                    theme.palette.action.selectedOpacity,
+                  )
+                : undefined,
+              "&[data-selectable=true]:hover": {
+                borderColor: "primary.main",
+                bgcolor: alpha(
+                  theme.palette.primary.main,
+                  chosen ? 0.15 : 0.06,
+                ),
+              },
+            })}
           >
             <Stack className="library-source-heading" direction="row">
               <Typography
                 variant="subtitle2"
-                sx={{ fontWeight: 650, minWidth: 0 }}
+                sx={{ display: "flex", flex: 1, fontWeight: 650, minWidth: 0 }}
               >
-                {source.name}
+                <OverflowTooltip
+                  selector=".library-source-title"
+                  title={source.name}
+                >
+                  {downloaded ? (
+                    <ButtonBase
+                      className="library-source-select"
+                      aria-pressed={chosen}
+                      aria-label={tr("筛选 {0}", source.id)}
+                      onClick={() => toggle(source.id)}
+                    >
+                      {heading}
+                    </ButtonBase>
+                  ) : (
+                    <span className="library-source-select">{heading}</span>
+                  )}
+                </OverflowTooltip>
               </Typography>
               <SourceProblem source={source} updates={updates} />
               <Link
@@ -117,26 +183,39 @@ export default function RuleLibrarySettings({
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                <Typography variant="caption">
-                  {source.loaded_count ?? 0} /{" "}
-                  {tr("{0} 分类", source.category_count ?? 0)}
-                  {summary && " · " + summary}
-                </Typography>
-                <Typography variant="caption">
-                  {tr("检查于 ")}
-                  {source.checked_at ? date(source.checked_at) : "—"}
-                </Typography>
-                <Typography variant="caption">
-                  {tr("更新于 ")}
-                  {source.updated_at ? date(source.updated_at) : "—"}
-                  {source.version && " · " + source.version.slice(0, 8)}
-                </Typography>
+                {[
+                  String(source.loaded_count ?? 0) +
+                    " / " +
+                    tr("{0} 分类", source.category_count ?? 0) +
+                    (summary ? " · " + summary : ""),
+                  tr("检查于 ") +
+                    (source.checked_at ? date(source.checked_at) : "—"),
+                  tr("更新于 ") +
+                    (source.updated_at ? date(source.updated_at) : "—") +
+                    (source.version ? " · " + source.version.slice(0, 8) : ""),
+                ].map((text, index) => (
+                  <OverflowTooltip key={index} title={text}>
+                    <Typography variant="caption" noWrap>
+                      {text}
+                    </Typography>
+                  </OverflowTooltip>
+                ))}
               </Stack>
-              <SourceButton
-                source={source}
-                updates={updates}
-                disabled={clearing}
-              />
+              <Stack sx={{ gap: 0.75, flexShrink: 0 }}>
+                <SourceButton source={source} updates={updates} />
+                {source.category_count > 0 && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    disabled={!!updates.active}
+                    aria-label={tr("删除 {0}", source.id)}
+                    onClick={() => onClear(source.id)}
+                  >
+                    {tr("删除")}
+                  </Button>
+                )}
+              </Stack>
             </Stack>
           </Stack>
         );

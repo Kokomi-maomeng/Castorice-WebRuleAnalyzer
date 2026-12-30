@@ -47,6 +47,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = s.normalizeSortTimes(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = s.recoverInterrupted(); err != nil {
 		db.Close()
 		return nil, err
@@ -67,7 +71,7 @@ func (s *Store) Save(task model.ScanTask, requests []model.NetworkRequest, domai
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO scans VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload`, task.ID, task.StartedAt.Format(time.RFC3339Nano), task.Status, data(task)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO scans VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload`, task.ID, sortTime(task.StartedAt), task.Status, data(task)); err != nil {
 		return err
 	}
 	reqStmt, err := tx.PrepareContext(ctx, `INSERT INTO requests VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(task_id,id) DO UPDATE SET status=excluded.status,state=excluded.state,payload=excluded.payload`)
@@ -76,7 +80,7 @@ func (s *Store) Save(task model.ScanTask, requests []model.NetworkRequest, domai
 	}
 	defer reqStmt.Close()
 	for _, r := range requests {
-		if _, err = reqStmt.ExecContext(ctx, r.TaskID, r.ID, r.Time.Format(time.RFC3339Nano), r.Hostname, r.Method, r.ResourceType, r.StatusCode, r.State, data(r)); err != nil {
+		if _, err = reqStmt.ExecContext(ctx, r.TaskID, r.ID, sortTime(r.Time), r.Hostname, r.Method, r.ResourceType, r.StatusCode, r.State, data(r)); err != nil {
 			return err
 		}
 	}
@@ -121,7 +125,7 @@ func (s *Store) Task(id string) (model.ScanTask, error) {
 	return t, err
 }
 func (s *Store) ListScans(limit int) ([]model.ScanTask, error) {
-	rows, err := s.DB.Query(`SELECT payload FROM scans ORDER BY started DESC LIMIT ?`, limit)
+	rows, err := s.DB.Query(`SELECT payload FROM scans ORDER BY started DESC,id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -139,9 +143,6 @@ func (s *Store) ListScans(limit int) ([]model.ScanTask, error) {
 		out = append(out, t)
 	}
 	return out, rows.Err()
-}
-func (s *Store) Domains(id string) ([]model.DomainRecord, error) {
-	return s.DomainsContext(context.Background(), id)
 }
 func (s *Store) DomainsContext(ctx context.Context, id string) ([]model.DomainRecord, error) {
 	return queryJSONContext[model.DomainRecord](ctx, s.DB, `SELECT payload FROM domains WHERE task_id=? ORDER BY host`, id)
@@ -227,9 +228,12 @@ func queryJSONContext[T any](ctx context.Context, db *sql.DB, query string, args
 }
 
 func (s *Store) Settings() (model.Settings, error) {
+	return readSettings(s.DB.QueryRow(`SELECT payload FROM kv WHERE key='settings'`))
+}
+func readSettings(row *sql.Row) (model.Settings, error) {
 	result := model.DefaultSettings()
 	var b []byte
-	err := s.DB.QueryRow(`SELECT payload FROM kv WHERE key='settings'`).Scan(&b)
+	err := row.Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
@@ -242,24 +246,87 @@ func (s *Store) SaveSettings(settings model.Settings) error {
 	_, err := s.DB.Exec(`INSERT INTO kv VALUES('settings',?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload`, data(settings))
 	return err
 }
+
+// Compare and replace on the same SQLite connection. Dedicated preference
+// updates cannot be lost between the comparison and the write.
+func (s *Store) SaveSettingsIfCurrent(expected, next model.Settings) (model.Settings, bool, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return next, false, err
+	}
+	defer tx.Rollback()
+	actual, err := readSettings(tx.QueryRow(`SELECT payload FROM kv WHERE key='settings'`))
+	expected.RulePanelCollapsed = actual.RulePanelCollapsed
+	if err != nil || actual != expected {
+		return actual, false, err
+	}
+	next.RulePanelCollapsed = actual.RulePanelCollapsed
+	_, err = tx.Exec(`INSERT INTO kv VALUES('settings',?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload`, data(next))
+	if err != nil {
+		return next, false, err
+	}
+	return next, true, tx.Commit()
+}
 func (s *Store) SaveTheme(theme string) error {
 	return s.saveSetting("$.theme", theme)
 }
 func (s *Store) SaveScanMode(mode string) error {
 	return s.saveSetting("$.scan.mode", mode)
 }
-func (s *Store) saveSetting(path, value string) error {
-	_, err := s.DB.Exec(`INSERT INTO kv VALUES('settings',json_set(?, ?, ?))
-		ON CONFLICT(key) DO UPDATE SET payload=json_set(CAST(kv.payload AS TEXT), ?, ?)`,
-		string(data(model.DefaultSettings())), path, value, path, value)
+func (s *Store) SaveRulePanel(collapsed bool) error {
+	return s.saveSetting("$.rule_panel_collapsed", collapsed)
+}
+func (s *Store) saveSetting(path string, value any) error {
+	encoded := string(data(value))
+	_, err := s.DB.Exec(`INSERT INTO kv VALUES('settings',json_set(?, ?, json(?)))
+		ON CONFLICT(key) DO UPDATE SET payload=json_set(CAST(kv.payload AS TEXT), ?, json(?))`,
+		string(data(model.DefaultSettings())), path, encoded, path, encoded)
 	return err
 }
 
+// A broken JSON row invalidates its source, not the other libraries or the
+// whole application. Trust the database key for identifying the damaged row.
 func (s *Store) RuleSources() ([]model.RuleSource, error) {
-	return queryJSON[model.RuleSource](s.DB, `SELECT payload FROM rule_sources ORDER BY id`)
+	rows, err := s.DB.Query("SELECT id,payload FROM rule_sources ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.RuleSource
+	for rows.Next() {
+		var id string
+		var data []byte
+		var item model.RuleSource
+		if err = rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal(data, &item) != nil || item.ID != id {
+			item = model.RuleSource{ID: id, Status: "cache_invalid"}
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }
 func (s *Store) Categories() ([]model.RuleCategory, error) {
-	return queryJSON[model.RuleCategory](s.DB, `SELECT payload FROM rule_categories ORDER BY id`)
+	rows, err := s.DB.Query("SELECT id,source,payload FROM rule_categories ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.RuleCategory
+	for rows.Next() {
+		var id, source string
+		var data []byte
+		var item model.RuleCategory
+		if err = rows.Scan(&id, &source, &data); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal(data, &item) != nil || item.ID != id || item.Source != source {
+			item = model.RuleCategory{ID: id, Source: source}
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }
 func (s *Store) SaveSource(source model.RuleSource, categories []model.RuleCategory, replace bool) error {
 	tx, err := s.DB.Begin()

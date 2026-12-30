@@ -76,8 +76,14 @@ func (b browserLaunch) flags() []string {
 var quietBrowser = chromedp.WithErrorf(func(string, ...any) {})
 
 func browserFailure(code, message string, err error) *security.Failure {
+	if errors.Is(err, browser.ErrPermission) || errors.Is(err, os.ErrPermission) {
+		return security.Fail("browser_permission", "browser", "采集浏览器没有执行权限", "请确认当前用户有权运行所选浏览器。", "", err)
+	}
 	if runtime.GOOS == "linux" && err != nil {
 		detail := strings.ToLower(err.Error())
+		if strings.Contains(detail, "missing x server") || strings.Contains(detail, "cannot open display") || strings.Contains(detail, "authorization required") {
+			return security.Fail("visible_browser_unavailable", "browser", "当前进程没有可见图形会话", "请在服务端实际图形会话运行预检，或使用后台采集。", "", err)
+		}
 		if strings.Contains(detail, "sandbox") || strings.Contains(detail, "new namespace") || strings.Contains(detail, "zygote") {
 			return security.Fail("browser_sandbox", "browser", "采集浏览器无法启用 Linux 沙箱",
 				"请使用普通用户，检查宿主机用户命名空间。Docker 可按部署说明启用随包 AppArmor 配置。", "", err)
@@ -130,8 +136,7 @@ func CheckBrowser(ctx context.Context, dir, managedPath string, visible bool) mo
 		return failed(err)
 	}
 	defer session.close()
-	var title string
-	if err := chromedp.Run(session.tab, chromedp.Title(&title)); err != nil {
+	if _, err := chromedp.Run(session.tab, chromedp.Title()); err != nil {
 		return failed(browserFailure("browser_cdp_failed", "采集浏览器预检未就绪", err))
 	}
 	result.Ready = true

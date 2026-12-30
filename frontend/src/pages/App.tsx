@@ -41,6 +41,7 @@ import { useActiveScan } from "../hooks/useActiveScan";
 import { useScanAddress } from "../hooks/useScanAddress";
 import { maxZoom, minZoom, useAppZoom } from "../hooks/useAppZoom";
 import { api } from "../services/api";
+import { defaultExportPreferences } from "../utils/exportOptions";
 import { isApplicationSelectAll } from "../utils/selection";
 import {
   active,
@@ -80,7 +81,7 @@ export default function App() {
   const language = useAppLanguage(languagePreview ?? settings?.language);
   const [themePreview, setThemePreview] =
     useState<Pick<Settings, "theme" | "theme_color">>();
-  const modeSave = useRef(Promise.resolve());
+  const preferenceSave = useRef(Promise.resolve());
   const [networkOverride, setScanNetwork] =
     useState<
       Pick<ScanOptions, "dns_mode" | "dns_provider" | "upstream_proxy">
@@ -100,6 +101,9 @@ export default function App() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, notify] = useState("");
   // Session-only view preferences survive dialog unmounts, never app restarts.
+  const [exportPreferences, setExportPreferences] = useState(
+    defaultExportPreferences,
+  );
   const [settingsPanels, setSettingsPanels] = useState<SettingsPanels>({});
   const [dialog, setDialog] = useState("");
   const [findRequest, requestFind] = useState(0);
@@ -139,6 +143,8 @@ export default function App() {
     total,
     logs,
     connection,
+    archive,
+    removed,
     syncingResults,
   } = useScan(id, filter);
   const address = useScanAddress(task && savedScanTarget(task));
@@ -226,12 +232,22 @@ export default function App() {
     if (!settings) return;
     setSettings({ ...settings, scan: { ...settings.scan, mode } });
     // Keep rapid selections in click order, including a subsequent dialog save.
-    modeSave.current = modeSave.current
+    preferenceSave.current = preferenceSave.current
       .then(() => api<void>("/settings/scan-mode", "PUT", { mode }))
       .catch(() => notify(tr("扫描模式未能保存，本次选择仅在当前窗口生效")));
   }
+  function saveRulePanel(collapsed: boolean) {
+    setSettings(
+      (current) => current && { ...current, rule_panel_collapsed: collapsed },
+    );
+    preferenceSave.current = preferenceSave.current
+      .then(() => api<void>("/settings/rule-panel", "PUT", { collapsed }))
+      .catch(() =>
+        notify(tr("规则库侧栏状态未能保存，本次选择仅在当前窗口生效")),
+      );
+  }
   async function saveSettings(draft: Settings) {
-    await modeSave.current;
+    await preferenceSave.current;
     const saved = await api<Settings>("/settings", "PUT", draft);
     setSettings(saved);
     setScanNetwork(undefined);
@@ -271,6 +287,15 @@ export default function App() {
   const networkURL =
     (otherTask ? savedScanTarget(otherTask) : address.target)?.url ||
     displayedURL;
+  useEffect(() => {
+    if (!removed || removed !== id) return;
+    setID("");
+    setHistoryTarget("");
+    resetView();
+    setError("");
+    if (dialog === "export") closeDialog();
+    notify(tr("此任务已被删除，已关闭过期结果"));
+  }, [removed, id]);
   function requestReset() {
     if (resetting || running || busy || initializing) return;
     if (reducedMotion) reset();
@@ -507,6 +532,7 @@ export default function App() {
                     filter={filter}
                     setFilter={setFilter}
                     logs={logs}
+                    archive={archive}
                     tab={tab}
                     setTab={setTab}
                     logLevel={settings.log_level}
@@ -536,7 +562,6 @@ export default function App() {
                 canShowBrowser={canShowBrowser}
                 browserManaged={browserManaged}
                 settings={settings}
-                selectedMode={options?.mode ?? settings.scan.mode}
                 onPreview={setThemePreview}
                 onLanguagePreview={setLanguagePreview}
                 onSave={saveSettings}
@@ -575,6 +600,8 @@ export default function App() {
             )}
             {dialog === "rules" && (
               <RuleLibrary
+                collapsed={settings?.rule_panel_collapsed}
+                onCollapse={saveRulePanel}
                 open={dialogOpen}
                 onExited={dialogExited}
                 zoom={zoom}
@@ -584,6 +611,8 @@ export default function App() {
             )}
             {dialog === "export" && task && settings && (
               <ExportDialog
+                preferences={exportPreferences}
+                onPreferencesChange={setExportPreferences}
                 open={dialogOpen}
                 onExited={dialogExited}
                 task={task}

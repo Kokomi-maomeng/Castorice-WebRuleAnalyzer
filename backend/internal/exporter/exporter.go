@@ -135,9 +135,7 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 		}
 		if observedKeys[r.Key()] && externalKeys[r.Key()] {
 			entry.Label = "双方匹配"
-			if entry.Selected {
-				result.DuplicateOrCovered++
-			}
+
 		}
 		if r.Type == model.Keyword {
 			entry.Risk = "关键词规则可能误匹配不相关域名"
@@ -156,9 +154,11 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 				}
 				value = value[i+1:]
 			}
-			if entry.Selected && entry.CoveredBy != "" {
-				result.DuplicateOrCovered++
-			}
+
+		}
+		// A shared child covered by a parent is still a single selected row.
+		if entry.Selected && (entry.CoveredBy != "" || observedKeys[r.Key()] && externalKeys[r.Key()]) {
+			result.DuplicateOrCovered++
 		}
 		if entry.Selected && entry.CoveredBy == "" {
 			final = append(final, r)
@@ -176,6 +176,10 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 	if job.Language == "en" {
 		provenance = []string{"Castorice-WebRuleAnalyzer " + model.Version + " · Rule sources and licenses", "Observed data from scan " + job.TaskID + ". A limited scan cannot establish complete coverage."}
 	}
+	licenses := make(map[string]string)
+	for _, c := range categories {
+		licenses[c.Source+"@"+c.Version] = c.LicenseURL
+	}
 	seenOrigins := map[string]bool{}
 	for _, r := range final {
 		for _, o := range r.Origins {
@@ -187,10 +191,24 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 				repo = "blackmatrix7/ios_rule_script"
 			} else if o.Source == "v2fly" {
 				repo = "v2fly/domain-list-community"
+			} else if o.Source == "metacubex" {
+				repo = "MetaCubeX/meta-rules-dat"
 			}
 			line := fmt.Sprintf("%s / %s @ %s · %s", o.Source, o.Category, o.Version, o.License)
 			if repo != "" {
-				line += "\nhttps://github.com/" + repo + "/blob/" + o.Version + "/LICENSE\nhttps://github.com/" + repo + "/blob/" + o.Version + "/" + o.File
+				root := "https://github.com/" + repo + "/blob/"
+				license := licenses[o.Source+"@"+o.Version]
+				if !strings.HasPrefix(license, root) || !strings.HasSuffix(license, "/LICENSE") || strings.ContainsAny(license, "\r\n") {
+					if o.Source == "metacubex" {
+						license = ""
+					} else {
+						license = root + o.Version + "/LICENSE"
+					}
+				}
+				if license != "" {
+					line += "\n" + license
+				}
+				line += "\n" + root + o.Version + "/" + o.File
 			}
 			if !seenOrigins[line] {
 				seenOrigins[line] = true

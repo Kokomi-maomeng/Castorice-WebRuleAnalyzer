@@ -48,6 +48,9 @@ try {
   await page.getByRole('button', { name: '预览与导出规则', exact: true }).click();
   await ready();
   const dialog = page.getByRole('dialog');
+  const previewKeys = () => dialog.locator('.preview-row .preview-entry code').allTextContents();
+  const captured = await previewKeys();
+  assert(captured.length, 'The completed scan must supply preview entries');
   for (const text of ['结果来源：', '需与客户端已有策略组名称一致', '个本地分类 ·', '导出包含 rules 段，合并到现有客户端配置']) {
     assert(!(await dialog.innerText()).includes(text), `unwanted helper remains: ${text}`);
   }
@@ -144,7 +147,7 @@ try {
   assert.equal(await page.getByRole('option', { name: '已勾选', exact: true }).count(), 0);
   assert.equal(await page.getByRole('option', { name: '未勾选', exact: true }).count(), 0);
   await page.getByRole('option', { name: '本次抓取', exact: true }).click();
-  assert.equal(await page.locator('.preview-row').count(), 1);
+  assert.deepEqual(await previewKeys(), captured, 'The filtered preview matches the scan before merging');
   await select('显示条目', '规则库补充');
   assert.equal(await page.locator('.preview-row').count(), 30);
   await select('显示条目', '被覆盖');
