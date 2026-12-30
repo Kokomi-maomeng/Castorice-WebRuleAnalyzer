@@ -12,7 +12,7 @@
       "0409": {
         "identity": {
           "name": "Castorice.WebRuleAnalyzer",
-          "version": "3.0.0.0"
+          "version": "3.1.0.0"
         },
         "description": "Castorice-WebRuleAnalyzer - Web Rule Analyzer",
         "minimum-os": "win10",
@@ -36,14 +36,14 @@
     "#1": {
       "0000": {
         "fixed": {
-          "file_version": "3.0.0.0",
-          "product_version": "3.0.0.0"
+          "file_version": "3.1.0.0",
+          "product_version": "3.1.0.0"
         },
         "info": {
           "0409": {
             "CompanyName": "Castorice Contributors",
-            "ProductVersion": "3.0.0",
-            "FileVersion": "3.0.0.0",
+            "ProductVersion": "3.1.0",
+            "FileVersion": "3.1.0.0",
             "ProductName": "Castorice-WebRuleAnalyzer",
             "LegalCopyright": "Copyright (c) Castorice Contributors",
             "FileDescription": "Web Rule Analyzer",
@@ -51,8 +51,8 @@
           },
           "0804": {
             "CompanyName": "Castorice Contributors",
-            "ProductVersion": "3.0.0",
-            "FileVersion": "3.0.0.0",
+            "ProductVersion": "3.1.0",
+            "FileVersion": "3.1.0.0",
             "ProductName": "Castorice-WebRuleAnalyzer",
             "LegalCopyright": "Copyright (c) Castorice Contributors",
             "FileDescription": "Web分流规则分析器",

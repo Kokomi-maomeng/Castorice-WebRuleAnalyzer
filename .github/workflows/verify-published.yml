@@ -1,0 +1,56 @@
+name: Verify published release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Verify as data only. Never check out or execute a release artifact.
+      - name: Check the signed tag, immutable release and eight asset attestations
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+([.][0-9]+)?$ ]]
+          ref=$(gh api "repos/$REPO/git/ref/tags/$TAG")
+          test "$(jq -r .object.type <<<"$ref")" = tag
+          tag=$(gh api "repos/$REPO/git/tags/$(jq -r .object.sha <<<"$ref")")
+          jq -e '.object.type == "commit"' <<<"$tag"
+          test "$(jq -r .tag <<<"$tag")" = "$TAG"
+          test "$(jq -r .object.sha <<<"$tag")" = "$GITHUB_SHA"
+          # Verify the Git SSH signature against the protected branch, independently
+          # of the signing keys associated with a contributor's GitHub account.
+          keyring="$RUNNER_TEMP/release-signers"
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/.github/release-signers?ref=main" > "$keyring"
+          git init -q "$RUNNER_TEMP/release-ref"
+          cd "$RUNNER_TEMP/release-ref"
+          git fetch -q --no-tags --depth=1 "https://github.com/$REPO.git" "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git rev-parse "refs/tags/$TAG")" = "$(jq -r .object.sha <<<"$ref")"
+          git -c "gpg.ssh.allowedSignersFile=$keyring" verify-tag "$TAG"
+          release=$(gh api "repos/$REPO/releases/tags/$TAG")
+          jq -e '.immutable and (.draft | not) and (.assets | length == 8)' <<<"$release"
+          # Allow GitHub time to publish the new release attestation.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            if gh release verify "$TAG" --repo "$REPO"; then break; fi
+            if [ "$delay" -eq 40 ]; then exit 1; fi
+          done
+          cd "$RUNNER_TEMP"
+          mkdir castorice-release
+          cd castorice-release
+          for target in windows-amd64.zip linux-amd64.tar.gz docker-amd64.tar.gz macos-arm64.tar.gz; do
+            package="Castorice-WebRuleAnalyzer-$TAG-$target"
+            for file in "$package" "$package.sha256"; do
+              gh release download "$TAG" --repo "$REPO" --pattern "$file"
+              gh release verify-asset "$TAG" "$file" --repo "$REPO"
+            done
+            test "$(sha256sum "$package")" = "$(tr -d '\r' < "$package.sha256")"
+          done

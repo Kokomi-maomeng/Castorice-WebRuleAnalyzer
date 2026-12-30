@@ -66,8 +66,8 @@
   justify-content: start;
   gap: 14px;
   border-radius: 14px;
-  padding: 11px 6px;
-  min-height: 68px;
+  padding: 7px 6px;
+  min-height: 58px;
   text-align: left;
   transition: background var(--motion-quick) var(--motion-ease);
 }
@@ -79,7 +79,7 @@
   outline: 2px solid var(--app-primary);
   outline-offset: -2px;
 }
-.theme-option:has(input:focus-visible) {
+.theme-option:focus-within {
   outline: 2px dashed var(--app-primary);
   outline-offset: 1px;
 }
@@ -115,8 +115,8 @@
   container: settings / inline-size;
 }
 .settings-body .settings-toggle.MuiButtonBase-root {
-  min-height: 62px;
-  padding-block: 9px;
+  min-height: 56px;
+  padding-block: 6px;
 }
 .settings-body .settings-caption strong {
   font-size: 0.9rem;
@@ -137,7 +137,7 @@
   grid-column: span 2;
 }
 .settings-field .MuiFilledInput-root {
-  min-height: 72px;
+  min-height: 64px;
   border-radius: 14px;
   background: var(--app-surface);
   box-shadow: inset 0 0 0 1px var(--settings-outline);
@@ -157,16 +157,19 @@
   box-shadow: inset 0 0 0 2px var(--app-error);
 }
 .settings-field .MuiFilledInput-root.Mui-disabled {
-  background: var(--settings-hover);
+  background: var(--app-disabled-background);
+  box-shadow: none;
+  outline: 1px dashed var(--app-disabled-outline);
+  outline-offset: -1px;
 }
 .settings-field .MuiInputLabel-root.MuiInputLabel-shrink {
-  transform: translate(13px, 10px);
+  transform: translate(13px, 8px);
   font-size: 0.79rem;
   line-height: 18px;
   max-width: calc(100% - 22px);
 }
 .settings-field .MuiFilledInput-root .MuiFilledInput-input {
-  padding-block: 32px 10px;
+  padding-block: 28px 8px;
   padding-left: 13px;
   min-width: 0;
   line-height: 24px;
@@ -183,17 +186,28 @@
   pointer-events: none;
   white-space: nowrap;
   align-self: flex-end;
-  margin-bottom: 15px;
+  margin-bottom: 12px;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--settings-muted);
 }
+.defaults-group
+  .settings-field
+  .MuiFilledInput-root
+  input[inputmode="numeric"] {
+  font-size: 0.91rem;
+  font-weight: 550;
+}
 .settings-field .Mui-error .scan-range {
   color: var(--app-error);
 }
+/* Leave the select caret clear without clipping the current DNS mode. */
+.scan-network .settings-field .MuiSelect-select.MuiFilledInput-input {
+  padding-inline-end: 26px;
+}
 .settings-field .MuiSelect-icon {
   top: auto;
-  bottom: 11px;
+  bottom: 8px;
 }
 .browser-controls,
 .settings-defaults {
@@ -217,13 +231,15 @@
 }
 .defaults-group {
   display: grid;
-  align-content: start;
+  /* Equal-height cards share the space above their two field rows.
+     The longer translated hint determines the room for both headings. */
+  grid-template-rows: 1fr auto auto;
   min-width: 0;
   gap: 10px;
   border: 1px solid var(--app-divider);
   background: var(--settings-hover);
   border-radius: 18px;
-  padding: 14px;
+  padding: 12px;
 }
 .defaults-heading {
   display: flex;
@@ -241,8 +257,53 @@
   margin: 0;
 }
 .defaults-heading .MuiTypography-caption {
+  min-width: 0;
   line-height: 1.45;
-  text-wrap: pretty;
+  text-wrap: balance;
+}
+.storage-usage {
+  margin-top: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.storage-usage > .MuiButton-root {
+  justify-self: end;
+}
+.storage-paths {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 4px;
+  margin: 4px 0 0;
+  color: var(--settings-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.storage-paths dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+@container settings (max-width: 465px) {
+  .storage-usage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+.scan-mode-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+}
+.scan-mode-summary > span {
+  grid-area: 1 / 1;
+}
+.scan-mode-summary > [aria-hidden="true"] {
+  visibility: hidden;
 }
 .theme-modes,
 .theme-colors {
@@ -262,7 +323,7 @@
   gap: 8px;
   padding: 6px;
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 600;
   text-align: center;
   border-radius: 15px;
   cursor: pointer;
@@ -283,11 +344,10 @@
   box-shadow: inset 0 0 0 1px var(--settings-outline);
   padding: 8px;
 }
-.theme-modes .theme-option:has(input:checked) {
+.theme-modes .theme-option[data-checked="true"] {
   box-shadow: inset 0 0 0 2px var(--app-primary);
 }
-.theme-option:has(input:checked) {
-  font-weight: 650;
+.theme-option[data-checked="true"] {
   color: var(--app-primary);
 }
 .theme-mode-name {
@@ -360,7 +420,7 @@
   height: 42px;
   color: white;
 }
-.theme-option:has(input:checked) .theme-swatch {
+.theme-option[data-checked="true"] .theme-swatch {
   outline: 2px solid var(--app-primary);
   outline-offset: 2px;
 }
@@ -511,7 +571,7 @@
     font-size: 0.82rem;
   }
   .settings-field .MuiInputLabel-root.MuiInputLabel-shrink {
-    transform: translate(9px, 10px);
+    transform: translate(9px, 8px);
     font-size: 0.74rem;
   }
   .scan-range {
@@ -563,7 +623,7 @@
   }
 }
 @media (forced-colors: active) {
-  .theme-option:has(input:checked),
+  .theme-option[data-checked="true"],
   .settings-field .MuiFilledInput-root {
     border: 1px solid Highlight;
   }

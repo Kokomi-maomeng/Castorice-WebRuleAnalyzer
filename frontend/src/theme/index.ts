@@ -16,6 +16,10 @@ export function makeTheme(
   const primary = dark ? family.dark : family.light;
   const secondary = dark ? family.secondaryDark : family.secondary;
   const error = dark ? "#ffb4ab" : "#b21f25";
+  // Neutral fills distinguish unavailable actions even with a slate accent.
+  const disabled = dark ? "#a3a8b0" : "#686d75";
+  const disabledBackground = dark ? "#33353b" : "#eff0f2";
+  const disabledOutline = dark ? "#777d87" : "#999fa8";
   const surface = dark ? darken(primary, 0.81) : lighten(primary, 0.97);
   const background = dark ? darken(primary, 0.91) : lighten(primary, 0.95);
   const paper = dark ? darken(primary, 0.85) : "#fff";
@@ -54,7 +58,7 @@ export function makeTheme(
         text: {
           primary: dark ? "#f5f4f6" : "#201f23",
           secondary: dark ? "#c9c8cf" : "#53525b",
-          disabled: dark ? "#a5a4ae" : "#696872",
+          disabled,
         },
         error: { main: error },
         success: { main: dark ? "#8bdbad" : "#246542" },
@@ -66,8 +70,8 @@ export function makeTheme(
         },
         divider,
         action: {
-          disabled: dark ? "#bbb9c4" : "#605f66",
-          disabledBackground: alpha(primary, dark ? 0.11 : 0.08),
+          disabled,
+          disabledBackground,
           hover: alpha(primary, dark ? 0.09 : 0.055),
           selected: alpha(primary, dark ? 0.17 : 0.11),
           focus: alpha(primary, 0.15),
@@ -88,6 +92,8 @@ export function makeTheme(
           styleOverrides: {
             ":root": {
               "--app-error": error,
+              "--app-disabled-outline": disabledOutline,
+              "--app-disabled-background": disabledBackground,
               "--app-primary": primary,
               "--app-on-primary": dark ? darken(primary, 0.8) : "#fff",
               "--app-find": dark
@@ -132,7 +138,30 @@ export function makeTheme(
         MuiTabs: { styleOverrides: { root: { minHeight: 42 } } },
         MuiButton: {
           defaultProps: { disableElevation: true },
-          styleOverrides: { root: { borderRadius: 10, paddingInline: 14 } },
+          styleOverrides: {
+            root: {
+              borderRadius: 10,
+              paddingInline: 14,
+              "&.Mui-disabled": {
+                color: disabled,
+                backgroundColor: disabledBackground,
+              },
+              "&.MuiButton-outlined.Mui-disabled": {
+                borderColor: disabledOutline,
+                borderStyle: "dashed",
+              },
+            },
+          },
+        },
+        MuiIconButton: {
+          styleOverrides: {
+            root: {
+              "&.Mui-disabled": {
+                color: disabled,
+                backgroundColor: disabledBackground,
+              },
+            },
+          },
         },
         MuiPaper: {
           defaultProps: { elevation: 0 },
@@ -151,6 +180,11 @@ export function makeTheme(
           styleOverrides: {
             root: {
               borderRadius: 12,
+              "&.Mui-disabled": { backgroundColor: disabledBackground },
+              "&.Mui-disabled .MuiOutlinedInput-notchedOutline": {
+                borderStyle: "dashed",
+                borderColor: disabledOutline,
+              },
               "&.MuiInputBase-sizeSmall": { minHeight: smallFieldHeight },
             },
           },

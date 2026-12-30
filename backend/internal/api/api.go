@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
@@ -29,6 +30,18 @@ import (
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/webui"
 )
 
+type settingsForm struct {
+	model.Settings
+	Revision string `json:"revision,omitempty"`
+}
+
+func settingsSnapshot(s model.Settings) settingsForm {
+	visible := s
+	visible.RulePanelCollapsed = false
+	raw, _ := json.Marshal(visible)
+	return settingsForm{s, fmt.Sprintf("%x", sha256.Sum256(raw))}
+}
+
 type Server struct {
 	Store        *storage.Store
 	Scans        *scanner.Manager
@@ -38,6 +51,7 @@ type Server struct {
 	Token        string
 	VerifyAccess func(string) bool
 	SaveExport   func(string, string) (string, error)
+	SaveLogs     func(func(io.Writer) error) (string, error)
 }
 type envelope struct {
 	Data  any       `json:"data,omitempty"`
@@ -179,6 +193,9 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/scans/{id}/requests", s.requests)
 	mux.HandleFunc("GET /api/scans/{id}/events", s.events)
+	mux.HandleFunc("GET /api/scans/{id}/logs/page", s.logPage)
+	mux.HandleFunc("GET /api/scans/{id}/logs/download", s.downloadLogs)
+	mux.HandleFunc("POST /api/scans/{id}/logs/save", s.downloadLogs)
 	mux.HandleFunc("GET /api/scans/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 		events, err := s.Scans.Events(r.PathValue("id"), after)
@@ -195,6 +212,15 @@ func (s *Server) Handler() http.Handler {
 			}
 		}
 		respond(w, 200, sources)
+	})
+	mux.HandleFunc("GET /api/rules/sources/{source}/license", func(w http.ResponseWriter, r *http.Request) {
+		for _, source := range s.Rules.Sources() {
+			if source.ID == r.PathValue("source") {
+				respond(w, 200, source)
+				return
+			}
+		}
+		fail(w, 404, "not_found", "规则来源不存在")
 	})
 	mux.HandleFunc("GET /api/rules/categories", func(w http.ResponseWriter, r *http.Request) {
 		all := s.Rules.Categories()
@@ -281,11 +307,16 @@ func (s *Server) Handler() http.Handler {
 		c.Raw = ""
 		respond(w, 200, c)
 	})
+	mux.HandleFunc("DELETE /api/rules/sources/{source}", func(w http.ResponseWriter, r *http.Request) {
+		if !handleError(w, s.Rules.ClearSource(r.PathValue("source"))) {
+			respond(w, 200, s.Rules.Sources())
+		}
+	})
 	mux.HandleFunc("DELETE /api/rules/cache", func(w http.ResponseWriter, r *http.Request) {
 		if handleError(w, s.Rules.Clear()) {
 			return
 		}
-		respond(w, 200, map[string]bool{"cleared": true})
+		respond(w, 200, map[string]any{"cleared": true, "sources": s.Rules.Sources()})
 	})
 	mux.HandleFunc("DELETE /api/browser/sessions", func(w http.ResponseWriter, r *http.Request) {
 		if handleError(w, s.Scans.ClearSessions()) {
@@ -320,7 +351,7 @@ func (s *Server) Handler() http.Handler {
 		if s.Scans.ValidateBrowserSelection(settings.Scan.BrowserPath) != nil {
 			settings.Scan.BrowserPath = ""
 		}
-		respond(w, 200, settings)
+		respond(w, 200, settingsSnapshot(settings))
 	})
 	mux.HandleFunc("GET /api/storage", func(w http.ResponseWriter, r *http.Request) {
 		usage, err := s.Store.Usage(r.Context())
@@ -338,20 +369,57 @@ func (s *Server) Handler() http.Handler {
 		if handleError(w, err) {
 			return
 		}
-		settings := model.Settings{Language: current.Language, TaskEventLimit: current.TaskEventLimit, ThemeColor: current.ThemeColor}
-		if !decode(w, r, &settings) {
+		form := settingsForm{Settings: model.Settings{Language: current.Language, TaskEventLimit: current.TaskEventLimit, ThemeColor: current.ThemeColor}}
+		if !decode(w, r, &form) {
 			return
 		}
+		visible := current
+		if s.Scans.ValidateBrowserSelection(visible.Scan.BrowserPath) != nil {
+			visible.Scan.BrowserPath = ""
+		}
+		if form.Revision != "" && form.Revision != settingsSnapshot(visible).Revision {
+			fail(w, 409, "settings_conflict", "其他窗口已修改设置，请核对后重新保存")
+			return
+		}
+		settings := form.Settings
+		// A settings form opened in another tab may have a stale panel preference.
+		settings.RulePanelCollapsed = current.RulePanelCollapsed
 		if handleError(w, config.Validate(settings)) {
+			return
+		}
+		// Legacy clients can still save a full form, but changing the
+		// independently saved mode requires a revision or the dedicated endpoint.
+		if form.Revision == "" && settings.Scan.Mode != current.Scan.Mode {
+			fail(w, 409, "settings_conflict", "其他窗口已修改设置，请核对后重新保存")
 			return
 		}
 		if handleError(w, s.Scans.ValidateBrowserSelection(settings.Scan.BrowserPath)) {
 			return
 		}
-		if handleError(w, s.Store.SaveSettings(settings)) {
+		saved, ok, err := s.Store.SaveSettingsIfCurrent(current, settings)
+		if handleError(w, err) {
 			return
 		}
-		respond(w, 200, settings)
+		if !ok {
+			fail(w, 409, "settings_conflict", "其他窗口已修改设置，请核对后重新保存")
+			return
+		}
+		respond(w, 200, settingsSnapshot(saved))
+	})
+	mux.HandleFunc("PUT /api/settings/rule-panel", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Collapsed *bool `json:"collapsed"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if body.Collapsed == nil {
+			fail(w, 400, "invalid_json", "请求数据无效或超出大小限制")
+			return
+		}
+		if !handleError(w, s.Store.SaveRulePanel(*body.Collapsed)) {
+			respond(w, 200, body)
+		}
 	})
 	mux.HandleFunc("PUT /api/settings/scan-mode", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -386,6 +454,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				if recovered == http.ErrAbortHandler {
+					panic(recovered)
+				}
 				slog.Error("API panic", "type", fmt.Sprintf("%T", recovered))
 				fail(w, 500, "internal_error", "服务处理失败，请查看日志")
 			}

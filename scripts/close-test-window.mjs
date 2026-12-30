@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { verifyWheelZoom } from './verify-responsive.mjs';
+import { verifyDefaultsLayout, verifyWheelZoom } from './verify-responsive.mjs';
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
 const { chromium } = require('playwright-core');
 const port = Number(process.env.CASTORICE_DESKTOP_TEST_PORT || 19230);
@@ -61,9 +61,18 @@ try {
   await page.waitForTimeout(340);
   await page.mouse.move(1,1);
   await settings.locator('.settings-defaults').scrollIntoViewIfNeeded();
+  await verifyDefaultsLayout(page, false);
+  const paths = settings.locator('.storage-paths dd');
+  assert.deepEqual(await paths.allTextContents(), await page.evaluate(() =>
+    [window.castoriceDesktop.dataDir, window.castoriceDesktop.exportDir]));
+  assert(await paths.evaluateAll(nodes => {
+    const [first, second] = nodes.map(node => node.getBoundingClientRect());
+    return Math.abs(first.x - second.x) < 1 && second.y >= first.bottom - 1 &&
+      nodes.every(node => node.scrollWidth <= node.clientWidth + 1);
+  }), 'Desktop path values align and wrap inside their column');
   await settings.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-defaults.png')});
   assert.deepEqual(await settings.locator('.defaults-heading .MuiTypography-caption').allTextContents(),[
-   '导出前仍可在预览窗口调整格式和策略组', '设为 0 保留全部，界面显示最近 2000 条'
+   '可在预览时调整格式和策略组', '设为 0 保留全部，任务结束后可翻页或导出'
   ]);
   assert.equal(await settings.getByRole('spinbutton').count(), 0);
   await settings.getByRole('button', { name: '数据与日志' }).click();

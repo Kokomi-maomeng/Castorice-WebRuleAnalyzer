@@ -15,6 +15,7 @@ import (
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/security"
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
@@ -135,16 +136,29 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 		r.mu.Unlock()
 	}()
 	tabCtx := session.tab
-	chromedp.ListenTarget(tabCtx, r.onEvent)
-	if err = chromedp.Run(tabCtx, network.Enable(), page.Enable(), chromedp.ActionFunc(func(ctx context.Context) error {
-		tree, err := page.GetFrameTree().Do(ctx)
-		if err == nil {
-			r.mu.Lock()
-			r.rootTab.mainFrame = tree.Frame.ID
-			r.mu.Unlock()
-		}
-		return err
-	}), cdpbrowser.SetDownloadBehavior(cdpbrowser.SetDownloadBehaviorBehaviorDeny)); err != nil {
+	if err = chromedp.Listen(tabCtx, r.onEvent); err == nil {
+		err = chromedp.Do(tabCtx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			if _, err := cdp.Call(ctx, t, network.Enable, network.EnableParams{}); err != nil {
+				return err
+			}
+			if _, err := cdp.Call(ctx, t, page.Enable, page.EnableParams{}); err != nil {
+				return err
+			}
+			result, err := cdp.Call(ctx, t, page.GetFrameTree, cdp.Empty{})
+			if err != nil {
+				return err
+			}
+			tree := result.FrameTree
+			if tree != nil && tree.Frame != nil {
+				r.mu.Lock()
+				r.rootTab.mainFrame = tree.Frame.ID
+				r.mu.Unlock()
+			}
+			_, err = cdp.Call(ctx, t, cdpbrowser.SetDownloadBehavior, cdpbrowser.SetDownloadBehaviorParams{Behavior: cdpbrowser.SetDownloadBehaviorBehaviorDeny})
+			return err
+		}))
+	}
+	if err != nil {
 		failure := browserFailure("browser_cdp_failed", "无法初始化采集浏览器的 CDP 监听", err)
 		return failure.Diagnostic.Code, failure
 	}
@@ -233,7 +247,7 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			} else {
 				// Do not let a late document replace the next page.
 				stopCtx, stop := context.WithTimeout(tabCtx, time.Second)
-				_ = chromedp.Run(stopCtx, page.StopLoading())
+				_, _ = cdp.Call(stopCtx, chromedp.FromContext(tabCtx).Target, page.StopLoading, cdp.Empty{})
 				stop()
 			}
 		}
@@ -257,8 +271,8 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 		}
 		if ctx.Err() == nil && (navErr == nil || status >= 400) {
 			metadataCtx, metadataCancel := context.WithTimeout(tabCtx, 2*time.Second)
-			var title, current string
-			if chromedp.Run(metadataCtx, chromedp.Title(&title), chromedp.Location(&current)) == nil {
+			if info, e := chromedp.Run(metadataCtx, readPageMeta()); e == nil {
+				title, current := info.Title, info.URL
 				if len([]rune(title)) > 240 {
 					title = string([]rune(title)[:240])
 				}
@@ -304,7 +318,7 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 			}
 			continue
 		}
-		_ = chromedp.Run(tabCtx, chromedp.Evaluate(`window.scrollTo({top:Math.min(document.body.scrollHeight,12000),behavior:'instant'})`, nil))
+		_, _ = chromedp.Run(tabCtx, chromedp.Evaluate[chromedp.Void](`window.scrollTo({top:Math.min(document.body.scrollHeight,12000),behavior:'instant'})`))
 		observedAt := time.Now()
 		observationEnd, err := waitObservation(tabCtx, r, time.Duration(o.ObserveSeconds)*time.Second, time.Duration(o.QuietMillis)*time.Millisecond, lost)
 		r.pageObservation(item.raw, observationEnd, time.Since(observedAt))
@@ -329,11 +343,13 @@ func (e Engine) run(ctx context.Context, r *runtimeTask, target, browserPath str
 		if limited {
 			return "request_limit", nil
 		}
-		var rawLinks []string
-		var current string
-		if err = chromedp.Run(tabCtx, chromedp.Location(&current), chromedp.Evaluate(`Array.from(document.querySelectorAll('a[href]')).slice(0,1000).map(a=>/^https?:/i.test(a.href)?a.href.slice(0,8193):'about:')`, &rawLinks)); err != nil {
+		if links, readErr := chromedp.Run(tabCtx, chromedp.Evaluate[struct {
+			URL   string
+			Links []string
+		}](`({URL:location.href,Links:Array.from(document.querySelectorAll('a[href]')).slice(0,1000).map(a=>/^https?:/i.test(a.href)?a.href.slice(0,8193):'about:')})`)); readErr != nil {
 			r.log("WARN", "explore", "本页链接发现失败，继续处理队列")
 		} else {
+			current, rawLinks := links.URL, links.Links
 			base, _ := url.Parse(current)
 			if base == nil {
 				return "navigation_failed", errors.New("无法读取最终页面地址")

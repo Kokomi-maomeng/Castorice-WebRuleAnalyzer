@@ -27,10 +27,14 @@ export function sourceAction(source: RuleSource) {
     return "update";
 }
 
+export function isDownloaded(source: RuleSource) {
+  return source.category_count > 0 && sourceAction(source) !== "download";
+}
+
 export function sourceSummary(source: RuleSource) {
+  if (source.status === "cache_invalid") return tr("需重新下载");
   if (source.archived_on)
     return calendarDay(source.archived_on) + tr(" 停止维护");
-  if (source.status === "cache_invalid") return tr("需重新下载");
   if (!source.category_count) return tr("未下载");
   if (source.loaded_count < source.category_count) return tr("待补全");
   if (!source.remote_version) return "";
@@ -138,6 +142,12 @@ function useRuleQueue() {
     download: (items: RuleSource[]) => run("sync", items.filter(sourceAction)),
     error: (source: RuleSource) =>
       source.id === active ? undefined : failures[source.id] || source.error,
-    clearErrors: () => setFailures({}),
+    clearErrors: (id?: string) =>
+      setFailures((previous) => {
+        if (!id) return {};
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      }),
   };
 }

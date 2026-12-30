@@ -28,6 +28,7 @@ import (
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
@@ -62,7 +63,7 @@ func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
 	tab := fixtureTab(t, ctx, sessions, base+"/")
 	// Dispatch the real anchor action without relying on foreground window
 	// placement while other graphical browser checks run.
-	if err = chromedp.Run(tab, chromedp.Evaluate(`document.querySelector('a[href="/#/spa"]').click()`, nil)); err != nil {
+	if err = chromedp.Do(tab, chromedp.Evaluate[chromedp.Void](`document.querySelector('a[href="/#/spa"]').click()`)); err != nil {
 		t.Fatal(err)
 	}
 	spa := waitFor(func(task model.ScanTask) bool {
@@ -73,13 +74,13 @@ func TestInteractiveNavigationTracksSPATitleAndFailedPage(t *testing.T) {
 		t.Fatal("same-document first visit time missing")
 	}
 	// Visit the same two routes again before the third distinct page ends the scan.
-	if err = chromedp.Run(tab, chromedp.Evaluate(`history.pushState({}, "", "/"); history.pushState({}, "", "/#/spa"); history.replaceState({}, "", "/#/spa")`, nil)); err != nil {
+	if err = chromedp.Do(tab, chromedp.Evaluate[chromedp.Void](`history.pushState({}, "", "/"); history.pushState({}, "", "/#/spa"); history.replaceState({}, "", "/#/spa")`)); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(func(task model.ScanTask) bool {
 		return len(task.Pages) == 2 && task.Pages[0].Visits == 2 && task.Pages[1].Visits == 2
 	})
-	if err = chromedp.Run(tab, chromedp.Navigate(base+"/error-page")); err != nil && !strings.Contains(err.Error(), "context canceled") {
+	if err = chromedp.Do(tab, chromedp.Navigate(base+"/error-page")); err != nil && !strings.Contains(err.Error(), "context canceled") {
 		t.Log("browser may close at the page limit:", err)
 	}
 	finished := waitTask(t, m, task.ID)
@@ -128,7 +129,7 @@ func fixtureTab(t *testing.T, ctx context.Context, sessions, address string) con
 	if id == "" {
 		t.Fatal("could not find the controlled fixture tab")
 	}
-	allocator, disconnect := chromedp.NewRemoteAllocator(ctx, devTools)
+	allocator, disconnect := remote.NewAllocator(ctx, devTools)
 	t.Cleanup(disconnect)
 	tab, detach := chromedp.NewContext(allocator, chromedp.WithTargetID(id))
 	t.Cleanup(detach)
@@ -217,21 +218,21 @@ func TestInteractiveNewTabsInBrowser(t *testing.T) {
 	}
 	initial := wait(1, 1)
 	root := fixtureTab(t, ctx, sessions, base+"/")
-	if err = chromedp.Run(root, chromedp.Reload()); err != nil {
+	if err = chromedp.Do(root, chromedp.Reload()); err != nil {
 		t.Fatal(err)
 	}
 	refreshed := wait(1, 2)
 	if !initial.Pages[0].FirstVisitedAt.Equal(refreshed.Pages[0].FirstVisitedAt) {
 		t.Fatal("refresh overwrote first visit")
 	}
-	if err = chromedp.Run(root, chromedp.WaitVisible("#new", chromedp.ByQuery)); err != nil {
+	if err = chromedp.Do(root, chromedp.WaitVisible("#new")); err != nil {
 		t.Fatal(err)
 	}
-	click := func(selector string) chromedp.Action {
-		return chromedp.Evaluate(fmt.Sprintf("document.querySelector(%q).click()", selector), nil, func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithUserGesture(true) })
+	click := func(selector string) chromedp.Action[chromedp.Void] {
+		return chromedp.Evaluate[chromedp.Void](fmt.Sprintf("document.querySelector(%q).click()", selector), func(p *cdpruntime.EvaluateParams) { p.UserGesture = new(true) })
 	}
 	for i, selector := range []string{"#new", "#open"} {
-		if err = chromedp.Run(root, click(selector)); err != nil {
+		if err = chromedp.Do(root, click(selector)); err != nil {
 			t.Fatal(err)
 		}
 		wait(i+2, 2)
@@ -249,12 +250,12 @@ func TestInteractiveNewTabsInBrowser(t *testing.T) {
 		t.Fatalf("domains=%d served=%d", current.DomainCount, hits.Load())
 	}
 	c := chromedp.FromContext(root)
-	if err = target.CloseTarget(c.Target.TargetID).Do(cdp.WithExecutor(ctx, c.Browser)); err != nil {
+	if _, err = cdp.Call(ctx, c.Browser, target.CloseTarget, target.CloseTargetParams{TargetID: c.Target.TargetID}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(400 * time.Millisecond)
 	child := fixtureTab(t, ctx, sessions, strings.Replace(base, "scan.test", "api.scan.test", 1)+"/second")
-	if err = chromedp.Run(child, click("#next")); err != nil && !strings.Contains(err.Error(), "context canceled") {
+	if err = chromedp.Do(child, click("#next")); err != nil && !strings.Contains(err.Error(), "context canceled") {
 		t.Fatal(err)
 	}
 	done := waitTask(t, m, task.ID)
@@ -296,7 +297,13 @@ func TestInteractivePageLimitInBrowser(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				fmt.Fprintf(w, `<title>Page %d</title><a href="/page/%d">Next</a><script>
-					if (%d < %d) window.onload = () => setTimeout(() => document.links[0].click(), 20);
+					// A covered window can throttle a short timer to one second.
+					// Queue the click after load without depending on a timer.
+					if (%d < %d) window.onload = () => {
+						const channel = new MessageChannel();
+						channel.port1.onmessage = () => document.links[0].click();
+						channel.port2.postMessage(null);
+					};
 				</script>`, n, n+1, n, limit+8)
 			}))
 			o := model.DefaultOptions()
@@ -370,7 +377,8 @@ func options() model.ScanOptions {
 }
 func waitTask(t *testing.T, m *Manager, id string) model.ScanTask {
 	t.Helper()
-	deadline := time.Now().Add(55 * time.Second)
+	const timeout = 55 * time.Second
+	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		task, err := m.Task(id)
 		if err != nil {
@@ -386,7 +394,8 @@ func waitTask(t *testing.T, m *Manager, id string) model.ScanTask {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatal("任务未结束")
+	task, err := m.Task(id)
+	t.Fatalf("任务未结束 after %s: status=%s pages=%d requests=%d err=%v", timeout, task.Status, len(task.Pages), task.RequestCount, err)
 	return model.ScanTask{}
 }
 func assertClean(t *testing.T, sessions string) {

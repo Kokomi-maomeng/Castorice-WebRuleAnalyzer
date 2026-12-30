@@ -11,16 +11,24 @@ import (
 // successful RemoveAll (which also succeeds when late writers recreate it).
 func removeProfile(profile string) error {
 	deadline := time.Now().Add(3 * time.Second)
-	quietSince := time.Now()
+	var quietSince time.Time
+	quietChecks := 0
 	for {
 		_, err := os.Stat(profile)
 		if !errors.Is(err, os.ErrNotExist) {
+			// Time spent removing a locked directory is not evidence that
+			// the browser has stopped writing to it.
+			quietSince = time.Time{}
+			quietChecks = 0
+			err = os.RemoveAll(profile)
+		} else {
+			err = nil
+		}
+		if err == nil && quietSince.IsZero() {
 			quietSince = time.Now()
 		}
-		if err = os.RemoveAll(profile); err != nil {
-			quietSince = time.Now()
-		}
-		if time.Since(quietSince) >= 250*time.Millisecond {
+		quietChecks++
+		if quietChecks >= 6 && !quietSince.IsZero() && time.Since(quietSince) >= 300*time.Millisecond {
 			if _, e := os.Stat(profile); errors.Is(e, os.ErrNotExist) {
 				return nil
 			}

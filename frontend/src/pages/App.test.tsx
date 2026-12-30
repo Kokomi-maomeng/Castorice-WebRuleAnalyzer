@@ -319,12 +319,11 @@ describe("重置工作区", () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const summary = await screen.findByText(/下次 · 自行交互 · 200s 上限/);
     expect(screen.getByRole("button", { name: "开始采集" })).toBeEnabled();
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining(
-        `本次 · 快速 · ${task.options.max_seconds}s 上限`,
-      ),
+    fireEvent.mouseOver(summary);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      `本次 · 快速 · ${task.options.max_seconds}s 上限`,
     );
+    fireEvent.mouseLeave(summary);
     await openHistory();
     expect(summary).toHaveTextContent(/下次 · 自行交互 · 200s 上限/);
     fireEvent.change(screen.getByRole("textbox", { name: "要分析的网站" }), {
@@ -1065,7 +1064,7 @@ describe("软件设置分区", () => {
     );
     expect(timer).toHaveValue("90");
     fireEvent.change(limit, { target: { value: "0" } });
-    fireEvent.change(panel.getByRole("textbox", { name: "默认策略组" }), {
+    fireEvent.change(panel.getByRole("textbox", { name: "策略组名称" }), {
       target: { value: "TEST" },
     });
     expect(
@@ -1186,11 +1185,11 @@ it("开源规则库在同一弹窗内展开设置，软件设置没有规则库�
   const panel = within(library);
   const toggle = panel.getByRole("button", { name: "收起规则库设置" });
   fireEvent.click(toggle);
-  expect(panel.queryByRole("button", { name: "清理规则库" })).toBeNull();
+  expect(panel.queryByRole("button", { name: "清除所有规则库" })).toBeNull();
   expect(toggle).toHaveAccessibleName("展开规则库设置");
   fireEvent.click(toggle);
   expect(
     panel.getByRole("complementary", { name: "规则库设置" }),
-  ).toContainElement(panel.getByRole("button", { name: "清理规则库" }));
+  ).toContainElement(panel.getByRole("button", { name: "清除所有规则库" }));
   expect(screen.queryByRole("dialog", { name: "规则库设置" })).toBeNull();
 });

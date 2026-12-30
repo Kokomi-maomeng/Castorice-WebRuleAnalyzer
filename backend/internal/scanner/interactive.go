@@ -18,6 +18,12 @@ import (
 
 const browserClosed = "browser_closed"
 
+type pageMeta struct{ Title, URL string }
+
+func readPageMeta() chromedp.Action[pageMeta] {
+	return chromedp.Evaluate[pageMeta](`({Title: document.title, URL: location.href})`)
+}
+
 type routeVisits struct {
 	location observedPage
 	count    int
@@ -316,17 +322,21 @@ func (r *runtimeTask) refreshInteractiveTitle(ctx context.Context) {
 	}
 	version := r.pageVersion
 	r.mu.Unlock()
-	var meta struct{ Title, URL string }
+	var meta pageMeta
 	titleCtx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
 	defer cancel()
 	if id != "" {
-		info, err := target.GetTargetInfo().WithTargetID(id).Do(cdp.WithExecutor(titleCtx, chromedp.FromContext(ctx).Browser))
+		result, err := cdp.Call(titleCtx, chromedp.FromContext(ctx).Browser, target.GetTargetInfo, target.GetTargetInfoParams{TargetID: id})
+		info := result.TargetInfo
 		if err != nil || info == nil {
 			return
 		}
 		meta.Title, meta.URL = info.Title, info.URL
-	} else if err := chromedp.Run(titleCtx, chromedp.Evaluate(`({Title: document.title, URL: location.href})`, &meta)); err != nil {
-		return
+	} else {
+		var err error
+		if meta, err = chromedp.Run(titleCtx, readPageMeta()); err != nil {
+			return
+		}
 	}
 	safe := navigationURL(meta.URL)
 	title := []rune(security.RedactText(meta.Title))

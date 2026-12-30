@@ -4,6 +4,7 @@ package portable
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +77,12 @@ func (p Paths) SaveExport(name, content string) (string, error) {
 	if len(content) > model.MaxExportBytes {
 		return "", errors.New("导出内容超过 16 MiB")
 	}
+	return p.saveFile(name, func(w io.Writer) error { _, err := io.WriteString(w, content); return err })
+}
+func (p Paths) SaveLogs(write func(io.Writer) error) (string, error) {
+	return p.saveFile("Castorice-logs.txt", write)
+}
+func (p Paths) saveFile(name string, write func(io.Writer) error) (string, error) {
 	for n := 0; n < 10000; n++ {
 		candidate := name
 		if n > 0 {
@@ -89,7 +96,7 @@ func (p Paths) SaveExport(name, content string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		_, err = f.WriteString(content)
+		err = write(f)
 		closeErr := f.Close()
 		if err == nil {
 			err = closeErr

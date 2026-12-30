@@ -7,12 +7,13 @@ import (
 	"strings"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 func openScanBrowser(ctx context.Context, launch browserLaunch) (scanBrowser, error) {
 	opts := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
 	// An explicit false disables chromedp's implicit --no-sandbox for root.
-	opts = append(opts, chromedp.ExecPath(launch.executable), chromedp.Flag("no-sandbox", false),
+	opts = append(opts, remote.WebSocket, chromedp.ExecPath(launch.executable), chromedp.Flag("no-sandbox", false),
 		chromedp.Flag("headless", false), chromedp.Flag("disable-popup-blocking", false))
 	for _, arg := range launch.flags() {
 		name, value, hasValue := strings.Cut(arg[2:], "=")

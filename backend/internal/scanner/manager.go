@@ -120,6 +120,9 @@ func (m *Manager) start(ctx context.Context, raw string, options model.ScanOptio
 	}
 	browserPath, err := m.resolveBrowser(options.BrowserPath)
 	if err != nil {
+		if errors.Is(err, browser.ErrPermission) {
+			return model.ScanTask{}, browserFailure("browser_permission", err.Error(), err)
+		}
 		return model.ScanTask{}, security.Fail("browser_start_failed", "browser", err.Error(), "请回到设置选择已检测浏览器，或安装 Chrome、Edge、Chromium 后重试。", "", err)
 	}
 	m.mu.Lock()
@@ -390,7 +393,11 @@ func (m *Manager) DomainsContext(ctx context.Context, id string) ([]model.Domain
 	if r := m.activeTask(id); r != nil {
 		return r.domainList(), nil
 	}
-	return m.store.DomainsContext(ctx, id)
+	items, err := m.store.DomainsContext(ctx, id)
+	if err == nil && len(items) == 0 {
+		err = m.store.TaskExists(ctx, id)
+	}
+	return items, err
 }
 func (m *Manager) Requests(id string, f storage.RequestFilter) ([]model.NetworkRequest, int, error) {
 	if f.Limit < 1 || f.Limit > 200 {
@@ -403,7 +410,11 @@ func (m *Manager) Requests(id string, f storage.RequestFilter) ([]model.NetworkR
 		out, n := r.requestsPage(f)
 		return out, n, nil
 	}
-	return m.store.Requests(id, f)
+	items, n, err := m.store.Requests(id, f)
+	if err == nil && len(items) == 0 {
+		err = m.store.TaskExists(context.Background(), id)
+	}
+	return items, n, err
 }
 func (m *Manager) Events(id string, after int64) ([]model.Event, error) {
 	if r := m.activeTask(id); r != nil {
@@ -417,7 +428,11 @@ func (m *Manager) Events(id string, after int64) ([]model.Event, error) {
 		}
 		return out, nil
 	}
-	return m.store.Events(id, after)
+	items, err := m.store.Events(id, after)
+	if err == nil && len(items) == 0 {
+		err = m.store.TaskExists(context.Background(), id)
+	}
+	return items, err
 }
 func (m *Manager) Stop(id string) error {
 	r := m.activeTask(id)

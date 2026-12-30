@@ -23,14 +23,15 @@ func DefaultOptions() ScanOptions {
 }
 
 type Settings struct {
-	Language       string      `json:"language"`
-	TaskEventLimit int         `json:"task_event_limit"`
-	Scan           ScanOptions `json:"scan"`
-	Theme          string      `json:"theme"`
-	ThemeColor     string      `json:"theme_color"`
-	LogLevel       string      `json:"log_level"`
-	ExportFormat   string      `json:"export_format"`
-	Policy         string      `json:"policy"`
+	RulePanelCollapsed bool        `json:"rule_panel_collapsed"`
+	Language           string      `json:"language"`
+	TaskEventLimit     int         `json:"task_event_limit"`
+	Scan               ScanOptions `json:"scan"`
+	Theme              string      `json:"theme"`
+	ThemeColor         string      `json:"theme_color"`
+	LogLevel           string      `json:"log_level"`
+	ExportFormat       string      `json:"export_format"`
+	Policy             string      `json:"policy"`
 }
 
 func DefaultSettings() Settings {
@@ -153,6 +154,7 @@ type RuleEntry struct {
 func (r RuleEntry) Key() string { return string(r.Type) + "," + r.Value }
 
 type RuleCategory struct {
+	LicenseURL  string      `json:"-"` // From the same source snapshot, never from an export request.
 	Raw         string      `json:"raw,omitempty"`
 	Format      string      `json:"format,omitempty"`
 	ContentHash string      `json:"content_hash,omitempty"`

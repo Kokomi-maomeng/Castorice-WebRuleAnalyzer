@@ -199,9 +199,16 @@ pre {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
-.segmented-option:has(> input:disabled) {
+.segmented-option[data-disabled="true"] {
   cursor: default;
   color: var(--segment-disabled);
+}
+.segmented-option[data-disabled="true"] > span {
+  background-color: var(--app-disabled-background);
+}
+.segmented-option[data-disabled="true"] > input:checked + span {
+  outline: 1px dashed var(--app-disabled-outline);
+  outline-offset: -1px;
 }
 .segmented-option > input:disabled {
   pointer-events: none;
@@ -1027,6 +1034,143 @@ body {
     grid-column: 1 / -1;
   }
 }
+/* Keep columns still while requests arrive or results are filtered. */
+.requests-body table {
+  table-layout: fixed;
+  min-width: 644px;
+  font-variant-numeric: tabular-nums;
+}
+.requests-body th:nth-child(1) {
+  width: 100px;
+}
+.requests-body th:nth-child(2) {
+  width: 100px;
+}
+.requests-body th:nth-child(4) {
+  width: 116px;
+}
+.requests-body th:nth-child(5) {
+  width: 104px;
+}
+.requests-body th:nth-child(6) {
+  width: 106px;
+}
+.requests-body td {
+  overflow-wrap: anywhere;
+}
+@container analysis (max-width: 665px) {
+  .requests-body table {
+    min-width: 528px;
+  }
+  .requests-body .MuiTableCell-root {
+    padding-inline: 6px;
+  }
+  .requests-body th:nth-child(1) {
+    width: 70px;
+  }
+  .requests-body th:nth-child(2) {
+    width: 80px;
+  }
+  .requests-body th:nth-child(4) {
+    width: 90px;
+  }
+  .requests-body th:nth-child(5) {
+    width: 84px;
+  }
+  .requests-body th:nth-child(6) {
+    width: 80px;
+  }
+}
+/* Keep each request readable without a second scrolling axis. Retain
+   the native header and cell order for screen readers and keyboards. */
+@container analysis (max-width: 550px) {
+  .requests-body table,
+  .requests-body tbody,
+  .requests-body tbody tr:not([tabindex]) {
+    display: block;
+    min-width: 0;
+  }
+  .requests-body thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .requests-body tbody tr[tabindex] {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 0.85fr) minmax(0, 1fr) minmax(
+        0,
+        0.95fr
+      );
+    grid-template-areas: "host host host status" "time method type duration";
+    align-items: center;
+    gap: 2px 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--app-divider);
+  }
+  .requests-body tbody td.MuiTableCell-root {
+    display: block;
+    min-width: 0;
+    max-width: none;
+    border: none;
+    padding: 0;
+    font-size: 0.8rem;
+  }
+  .requests-body tbody td[colspan] {
+    display: grid;
+    place-items: center;
+  }
+  .requests-body td:nth-child(1) {
+    grid-area: time;
+  }
+  .requests-body td:nth-child(2) {
+    grid-area: method;
+  }
+  .requests-body td:nth-child(3) {
+    grid-area: host;
+  }
+  .requests-body td:nth-child(4) {
+    grid-area: type;
+  }
+  .requests-body td:nth-child(5) {
+    grid-area: status;
+    text-align: end;
+    font-weight: 600;
+  }
+  .requests-body td:nth-child(6) {
+    grid-area: duration;
+    text-align: end;
+  }
+  .requests-body .domain-name {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container analysis (max-width: 340px) {
+  .requests-body tbody tr[tabindex] {
+    grid-template-columns: 4em minmax(0, 0.85fr) minmax(0, 1.1fr) minmax(0, 1fr);
+    padding-inline: 6px;
+    column-gap: 3px;
+  }
+  .requests-body tbody td.MuiTableCell-root {
+    font-size: 0.75rem;
+  }
+}
+@container analysis (max-width: 290px) {
+  .request-filters .MuiInputLabel-root:not(.MuiInputLabel-shrink) {
+    font-size: 0.78rem;
+  }
+  .request-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .request-filters > :first-child {
+    grid-column: auto;
+  }
+}
 .requests-pager .MuiTablePagination-toolbar {
   padding-inline: 8px 2px;
 }
@@ -1036,8 +1180,25 @@ body {
 .requests-pager .MuiTablePagination-actions .MuiIconButton-root {
   padding: 5px;
 }
+#analysis-pages,
+.requests-body > .MuiTableContainer-root,
+.analysis-log-list,
+.scan-steps,
+.preview-scroll {
+  scrollbar-gutter: stable;
+}
 .analysis-log-list {
   font: var(--font-size-code)/1.6 var(--font-ui);
+}
+.analysis-log-entry time,
+.logs-body .log-toolbar {
+  font-variant-numeric: tabular-nums;
+}
+.log-toolbar > .MuiTypography-root {
+  white-space: nowrap;
+}
+.log-toolbar > .log-download {
+  display: inline-flex;
 }
 .analysis-log-entry {
   display: flex;
@@ -1191,8 +1352,12 @@ body {
 .export-primary-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 8px 12px;
+}
+.export-format > .segmented-control,
+.export-policy > .MuiInputBase-root {
+  height: 100%;
 }
 .export-primary-controls > .export-policy {
   flex: 1 1 155px;
@@ -1277,7 +1442,7 @@ body {
   padding: 8px 0;
 }
 .preview-toolbar > .MuiButton-root {
-  min-height: 38px;
+  min-height: 40px;
 }
 .preview-panel {
   display: flex;

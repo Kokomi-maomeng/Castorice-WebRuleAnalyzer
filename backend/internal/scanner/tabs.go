@@ -13,13 +13,14 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 // chromedp owns the original tab. Newly opened pages can start with no
 // execution context (notably noopener links). Use their auto-attached CDP
 // sessions directly so no script evaluation has to finish before resuming.
 type interactiveTabs struct {
-	conn         *chromedp.Conn
+	conn         *remote.Conn
 	writer       sync.Mutex
 	iconReplies  chan cdproto.Message
 	iconSequence int64
@@ -30,7 +31,7 @@ type interactiveTabs struct {
 func listenInteractiveTabs(ctx context.Context, r *runtimeTask, endpoint string) (*interactiveTabs, error) {
 	setup, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	conn, err := chromedp.DialContext(setup, endpoint)
+	conn, err := remote.DialContext(setup, endpoint)
 	if err != nil {
 		return nil, err
 	}

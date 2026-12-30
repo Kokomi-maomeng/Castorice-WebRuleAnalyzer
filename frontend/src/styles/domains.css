@@ -161,6 +161,7 @@
 }
 
 .domain-results {
+  scrollbar-gutter: stable;
   flex: 1;
   min-height: 0;
   overflow: auto;

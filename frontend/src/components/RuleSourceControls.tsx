@@ -19,6 +19,7 @@ export function SourceProgress({ updates }: { updates: RuleUpdates }) {
 }
 
 export function DownloadMissing({
+  reserve,
   updates,
   disabled,
   beforeStart,
@@ -26,12 +27,18 @@ export function DownloadMissing({
   updates: RuleUpdates;
   disabled?: boolean;
   beforeStart?: () => void;
+  reserve?: boolean;
 }) {
-  if (!updates.missing.length) return null;
+  if (!updates.missing.length && !reserve) return null;
   return (
     <Button
       size="small"
-      sx={{ minWidth: 0, px: 1, whiteSpace: "nowrap" }}
+      sx={{
+        visibility: updates.missing.length ? "visible" : "hidden",
+        minWidth: 0,
+        px: 1,
+        whiteSpace: "nowrap",
+      }}
       disabled={disabled || !!updates.active}
       onClick={() => {
         beforeStart?.();

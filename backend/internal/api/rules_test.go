@@ -18,8 +18,8 @@ func TestMergedExportRejectsStaleSelectedVersion(t *testing.T) {
 	if err := s.Store.Save(task, []model.NetworkRequest{}, []model.DomainRecord{{Hostname: "example.com", Kind: "domain"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	c := model.RuleCategory{ID: "v2fly:app", Name: "app", Source: "v2fly", Version: "new", ContentHash: "hash", Loaded: true, Rules: []model.RuleEntry{{Type: model.Domain, Value: "example.com"}}}
-	if err := s.Store.SaveSource(model.RuleSource{ID: "v2fly", Version: "new"}, []model.RuleCategory{c}, true); err != nil {
+	c := model.RuleCategory{ID: "v2fly:app", Name: "app", Source: "v2fly", Version: "new", ContentHash: "hash", Loaded: true, RuleCount: 1, Rules: []model.RuleEntry{{Type: model.Domain, Value: "example.com"}}}
+	if err := s.Store.SaveSource(model.RuleSource{ID: "v2fly", Version: "new", CategoryCount: 1, LoadedCount: 1}, []model.RuleCategory{c}, true); err != nil {
 		t.Fatal(err)
 	}
 	var err error
@@ -46,7 +46,7 @@ func TestRuleContentSearchAndManualUpdates(t *testing.T) {
 	s, _ := testAPI(t)
 	raw := "# preserved YAML\npayload:\n  - DOMAIN-SUFFIX,facebook.com\n  - IP-CIDR,1.2.3.0/24\n"
 	category := model.RuleCategory{ID: "blackmatrix7:Facebook", Name: "Facebook", Source: "blackmatrix7", Version: "abc", Raw: raw, Format: "yaml", Loaded: true}
-	if err := s.Store.SaveSource(model.RuleSource{ID: "blackmatrix7", Version: "abc"}, []model.RuleCategory{category}, true); err != nil {
+	if err := s.Store.SaveSource(model.RuleSource{ID: "blackmatrix7", Version: "abc", CategoryCount: 1, LoadedCount: 1}, []model.RuleCategory{category}, true); err != nil {
 		t.Fatal(err)
 	}
 	var err error

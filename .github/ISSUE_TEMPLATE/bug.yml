@@ -1,24 +1,25 @@
-name: 功能或显示问题
-description: 报告界面、采集、部署或导出的实际问题
+name: 功能或显示问题 / Bug report
+description: 界面、采集、部署或导出 / Interface, capture, deployment or export
 body:
   - type: input
     id: version
     attributes:
-      label: 应用版本
-      placeholder: 填写标题栏显示的版本
+      label: 应用版本 / Version
+      description: 见「软件设置」底部。 / See the bottom of Settings.
+      placeholder: vX.Y
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
-      label: 使用环境
-      description: 请写明操作系统、桌面或网页入口、浏览器版本，以及是否使用 Docker 或反向代理。
+      label: 使用环境 / Environment
+      description: 请写系统与架构、桌面或网页入口、面板和采集浏览器版本、Docker 或反向代理。 / OS and CPU, desktop or web, UI and capture browser versions, Docker or reverse proxy.
     validations:
       required: true
   - type: textarea
     id: observed
     attributes:
-      label: 操作步骤和结果
-      description: 请写出可复现步骤、实际结果和预期结果。用保留域或脱敏素材，省略密码、API 密钥、账号资料、真实访问地址和数据库。安全问题使用 GitHub 私密报告。
+      label: 复现步骤与结果 / Steps, expected and actual results
+      description: 使用示例域和脱敏素材。请勿粘贴真实网址、令牌、密码、用户信息或数据库。安全问题请私密报告。 / Use example domains and redacted evidence. Omit real URLs, tokens, passwords, personal data and databases. Report security issues privately.
     validations:
       required: true

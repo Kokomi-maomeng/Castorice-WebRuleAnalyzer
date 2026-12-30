@@ -176,19 +176,13 @@ func initiator(i *network.Initiator) string {
 	}
 	return text
 }
-func monotonic(t *cdp.MonotonicTime) float64 {
-	if t == nil {
-		return 0
-	}
-	return t.Time().Sub(*cdp.MonotonicTimeEpoch).Seconds()
-}
-func wallTime(t *cdp.TimeSinceEpoch) time.Time {
-	if t == nil {
+func wallTime(t cdp.TimeSinceEpoch) time.Time {
+	if t == 0 {
 		return time.Time{}
 	}
-	return t.Time().UTC()
+	seconds := int64(t)
+	return time.Unix(seconds, int64((float64(t)-float64(seconds))*1e9)).UTC()
 }
-
 func (r *runtimeTask) add(tab *scanTab, id network.RequestID, raw, method, resource, source, init string, wall time.Time, mono float64) {
 	// A new redirect hop owns this ID. If it cannot be recorded, later events
 	// must not be attributed to the previous hop.
@@ -295,7 +289,7 @@ func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 		}
 		if e.RedirectResponse != nil {
 			r.response(tab, e.RequestID, e.RedirectResponse)
-			r.finish(tab, e.RequestID, monotonic(e.Timestamp), "redirected", "")
+			r.finish(tab, e.RequestID, float64(e.Timestamp), "redirected", "")
 		}
 		// A late event may complete an existing request but cannot start a
 		// new one while the capped tab is closing.
@@ -303,7 +297,7 @@ func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 			delete(tab.active, e.RequestID)
 			return
 		}
-		r.add(tab, e.RequestID, e.Request.URL+e.Request.URLFragment, e.Request.Method, string(e.Type), e.DocumentURL, initiator(e.Initiator), wallTime(e.WallTime), monotonic(e.Timestamp))
+		r.add(tab, e.RequestID, e.Request.URL+e.Request.URLFragment, e.Request.Method, string(e.Type), e.DocumentURL, initiator(e.Initiator), wallTime(e.WallTime), float64(e.Timestamp))
 		if r.task.Options.Mode != "interactive" {
 			r.navigation.track(e)
 		}
@@ -315,14 +309,14 @@ func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 		r.response(tab, e.RequestID, e.Response)
 	case *network.EventLoadingFinished:
 		delete(r.navigation.assets, e.RequestID)
-		r.finish(tab, e.RequestID, monotonic(e.Timestamp), "finished", "")
+		r.finish(tab, e.RequestID, float64(e.Timestamp), "finished", "")
 	case *network.EventLoadingFailed:
 		delete(r.navigation.assets, e.RequestID)
 		state := "failed"
 		if !e.Canceled && security.BrowserTimeout(e.ErrorText) {
 			state = "timed_out"
 		}
-		r.finish(tab, e.RequestID, monotonic(e.Timestamp), state, e.ErrorText)
+		r.finish(tab, e.RequestID, float64(e.Timestamp), state, e.ErrorText)
 	case *page.EventFrameNavigated:
 		if r.task.Options.Mode != "interactive" && e.Frame.ID == tab.mainFrame {
 			r.navigation.committed = e.Frame.LoaderID != "" && e.Frame.LoaderID == r.navigation.loader && e.Frame.UnreachableURL == ""
@@ -344,7 +338,7 @@ func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 		}
 	case *network.EventWebSocketWillSendHandshakeRequest:
 		r.update(tab, e.RequestID, func(req *model.NetworkRequest) {
-			r.starts[req.ID] = monotonic(e.Timestamp)
+			r.starts[req.ID] = float64(e.Timestamp)
 			req.Time = wallTime(e.WallTime)
 		})
 	case *network.EventWebSocketHandshakeResponseReceived:
@@ -353,7 +347,7 @@ func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 			req.State = "open"
 			req.Protocol = "websocket"
 			if start := r.starts[req.ID]; start > 0 {
-				ms := (monotonic(e.Timestamp) - start) * 1000
+				ms := (float64(e.Timestamp) - start) * 1000
 				req.DurationMS = &ms
 			}
 		})
@@ -364,7 +358,7 @@ func (r *runtimeTask) onTabEvent(tab *scanTab, ev any) {
 			}
 		})
 	case *network.EventWebSocketFrameError:
-		r.finish(tab, e.RequestID, monotonic(e.Timestamp), "failed", e.ErrorMessage)
+		r.finish(tab, e.RequestID, float64(e.Timestamp), "failed", e.ErrorMessage)
 	}
 }
 func (r *runtimeTask) response(tab *scanTab, id network.RequestID, response *network.Response) {

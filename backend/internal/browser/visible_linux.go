@@ -1,10 +1,13 @@
 package browser
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func VisibleSupported() bool {
@@ -27,10 +30,16 @@ func VisibleSupported() bool {
 	if !valid || err != nil || id < 0 {
 		return false
 	}
+	// A forwarded DISPLAY string alone says nothing about authorization.
+	// Probe as the service user when X11 utilities are installed.
+	const probe = "/usr/bin/xdpyinfo"
+	if _, err := exec.LookPath(probe); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		defer cancel()
+		return exec.CommandContext(ctx, probe).Run() == nil
+	}
 	if host != "" && host != "unix" {
-		// Forwarded X11 sessions may use TCP and have no local socket file.
-		// The browser preflight can verify that session's actual access.
-		return true
+		return false
 	}
 	info, err := os.Stat(filepath.Join("/tmp/.X11-unix", "X"+strconv.Itoa(id)))
 	return err == nil && info.Mode()&os.ModeSocket != 0

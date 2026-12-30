@@ -1,12 +1,12 @@
-# Castorice-WebRuleAnalyzer v3.0
+# Castorice-WebRuleAnalyzer v3.1
 
-**English** · Analyze browser traffic and export domain rules. The app uses English unless your system language is Chinese. Choose **Settings → Language → English → Save settings** to keep English across restarts.
+**[English quick start and troubleshooting](docs/QUICKSTART.md)** · Analyze browser traffic and export domain rules. The app uses English unless your system language is Chinese. Choose **Settings → Language → English → Save settings** to keep English across restarts.
 
 Web 分流规则分析器。输入网址，用独立 Chrome / Edge / Chromium 采集实际网络请求，查看域名、已访问页面与完整请求 URL，导出 Clash/Mihomo、Rule Provider 或 sing-box 规则。
 
 ## 下载与运行
 
-Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRuleAnalyzer.exe`**，需要 Edge WebView2 Runtime 和 Chrome、Edge 或 Chromium。发行页提供 Windows x64、Linux x64、Docker x64、macOS Intel 和 Apple 芯片包，以及各包的 SHA-256。 [最新发行版](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/releases/latest)
+Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRuleAnalyzer.exe`**，需要 Edge WebView2 Runtime 和 Chrome、Edge 或 Chromium。v3.1 提供 Windows x64、Linux x64、Docker x64、macOS Apple Silicon，各包附 SHA-256。 [发行验签](docs/RELEASE-WORKFLOW.md#发行来源核验) [最新发行版](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/releases/latest)
 
 换电脑时，先安装新电脑所需的浏览器和系统组件，退出旧程序，再把便携版的 `data/` 和 `exports/` 备份并复制到新解压的目录。可在全新目录直接开始使用。Windows、Linux、macOS 与 Docker 使用同一工作区。无可用图形会话时，自行交互置灰，快速与深度模式可继续使用。 [用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md)
 
@@ -31,7 +31,7 @@ Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRul
 1. 在网址左侧选择「快速」「深度」或「自行交互」，悬停或点击模式可查看说明。输入 URL 或域名并开始采集。快速观察首个页面，深度自动访问同源链接，自行交互支持在本次受控浏览器的多个网页标签之间操作，点击链接打开新标签也会继续记录。
 2. 左侧显示本次实际观察的域名。点击一行可查看该主机的相关请求。也可通过复选框或 Ctrl、Shift 选择需导出的域名。
 3. 在「已访问页面」查看首次访问时间和成功访问次数。主文档已打开、个别资源超时时，页面仍计为已访问。点击分析面板的超时提示可定位具体请求。展开「其他页面记录」可查看未成功访问的原因。
-4. 从标题栏打开「开源规则库」。拖动分类与原文之间的分隔条可调整宽度。窄窗切换为上下布局。在原文右侧的设置中下载、更新或清理规则库。空间不足时设置自动收起，可从原文工具栏重新展开。下载完成后可离线搜索本地规则。
+4. 从标题栏打开「开源规则库」。拖动分类与原文之间的分隔条可调整宽度。窄窗切换为上下布局。右侧设置栏可下载、更新或删除单个来源，工具栏会记住手动开合状态。点击已下载的来源卡片或右下角筛选按钮可多选来源，再按分类名或域名离线搜索。
 5. 选择域名，预览并导出。默认使用「抓取结果」和精确 DOMAIN。选择「抓取结果+开源规则库」后，可搜索已有分类，或从分类框右侧的「下载规则库」补齐缺少的来源。两处规则库面板均可点击刷新图标检查更新，发现变更后再手动更新。「重置工作区」可开始一轮新的工作，历史记录可在标题栏重新打开。
 
 规则原文中保留全部条目。合并导出支持 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD。IP、进程、逻辑、正则等保留在原文中，不伪装成域名。v2fly 原文保留 include，合并导出使用经过有界递归解析的规则。
@@ -73,7 +73,7 @@ chmod +x castorice start.sh
 
 ## macOS
 
-Apple 芯片选择 macos-arm64，Intel 选择 macos-amd64。安装 Chrome、Edge 或 Chromium，解压后在终端进入目录并运行：
+Apple 芯片使用 macos-arm64。安装 Chrome、Edge 或 Chromium，解压后在终端进入目录并运行：
 
 ```sh
 ./start.sh
@@ -101,17 +101,30 @@ Compose 默认发布到宿主机回环地址，持久卷保存数据和首次生
 
 ## 开发与验证
 
-需要 Go 1.26.12+、Node 24+；依赖版本锁定。
+在新检出目录准备 Go 1.26.12、Node 24、Python 3 和 PowerShell。首次安装和下载 Go 模块需要网络。前端会嵌入 Go 程序，按顺序执行。测试时关掉会改写前端产物的开发构建。
 
 ```powershell
-./scripts/test.ps1 -Browser -LiveRules -LiveDNS
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+go -C backend mod download
+node scripts/sync-version.mjs --check-preview
+npm.cmd --prefix frontend run format:check
+./scripts/test.ps1
+```
+
+完成依赖准备后，基础测试不需要访问真实站点。以下验收按需要选择。四浏览器检查需要本机 Chrome 和 Edge，Firefox 和 WebKit 由 Playwright 安装。`-LiveRules` 和 `-LiveDNS` 会访问上游服务。打包步骤使用上一轮构建的页面。
+
+```powershell
+node frontend/node_modules/playwright-core/cli.js install firefox webkit
+./scripts/test.ps1 -Browser
+./scripts/test.ps1 -LiveRules -LiveDNS
 node scripts/verify-local.mjs chrome msedge firefox webkit
 ./scripts/build.ps1 -BrowserTests
 ./scripts/build-linux.ps1 -SkipFrontend -DockerPackage
 ./scripts/build-linux.ps1 -SkipFrontend -Platform darwin -Architecture arm64
-./scripts/build-linux.ps1 -SkipFrontend -Platform darwin -Architecture amd64
 $tag = 'v' + ((Get-Content VERSION -Raw).Trim() -replace '\.0$','')
 python scripts/audit-release.py --zip "./dist/Castorice-WebRuleAnalyzer-$tag-windows-amd64.zip"
+python scripts/verify-release.py ./dist --preview
 ```
 
 `VERSION` 是版本号唯一来源；前端构建前自动同步 UI、Go 与 Windows 资源，CI 检查漂移。`npm run format` / `format:check` 维护源码格式。Linux 可原生构建：

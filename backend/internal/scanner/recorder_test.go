@@ -132,9 +132,9 @@ func TestConcurrentTabsKeepRequestsAndFirstVisitsSeparate(t *testing.T) {
 	child := &scanTab{mainFrame: "child", active: map[network.RequestID]string{}}
 	// IDs are scoped to a CDP session. Complete the requests in reverse order.
 	start := func(tab *scanTab, raw string, sec int64) {
-		at := cdp.TimeSinceEpoch(time.Unix(sec, 0).UTC())
+		at := cdp.TimeSinceEpoch(sec)
 		r.onTabEvent(tab, &network.EventRequestWillBeSent{RequestID: "1", FrameID: tab.mainFrame, Type: network.ResourceTypeDocument,
-			Request: &network.Request{Method: "GET", URL: raw}, WallTime: &at})
+			Request: &network.Request{Method: "GET", URL: raw}, WallTime: at})
 	}
 	finish := func(tab *scanTab, status int64) {
 		r.onTabEvent(tab, &network.EventResponseReceived{RequestID: "1", Response: &network.Response{Status: status}})

@@ -27,10 +27,6 @@
   min-width: 0;
 }
 
-.library-source-filter {
-  width: min(155px, 100%);
-}
-
 .library-workspace {
   display: flex;
   flex: 1;
@@ -50,6 +46,8 @@
 }
 
 .library-workspace[data-wide="false"] {
+  /* The sliding overlay must not add scroll range to the dialog. */
+  overflow: clip;
   display: grid;
   grid-template:
     "toolbar toolbar toolbar" auto
@@ -119,6 +117,7 @@
 
 .category-list {
   grid-area: categories;
+  scrollbar-gutter: stable;
   min-height: 0;
   overflow: auto;
   padding: 0 8px 8px;
@@ -139,7 +138,6 @@
 .rule-reader-label {
   flex: 1 1 86px;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .rule-reader-actions {
@@ -247,9 +245,15 @@
   padding: 10px 10px 6px;
   align-items: center;
   gap: 4px;
-}
-.library-settings-header:lang(en) {
   flex-wrap: wrap;
+}
+.library-settings-header > .MuiTypography-root {
+  white-space: nowrap;
+}
+@container (max-width: 323px) {
+  .library-settings-header > .MuiTypography-root {
+    flex-basis: 100%;
+  }
 }
 .library-settings-header:lang(en) > .MuiTypography-root {
   flex-basis: 100%;
@@ -265,6 +269,44 @@
   border-radius: 12px;
   padding: 10px;
   gap: 6px;
+  transition:
+    border-color var(--motion-quick) var(--motion-ease),
+    background-color var(--motion-standard) var(--motion-ease);
+}
+.library-source[data-selectable="true"] {
+  cursor: pointer;
+}
+.library-source .library-source-select {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  text-align: start;
+  justify-content: flex-start;
+  gap: 5px;
+  font: inherit;
+  color: inherit;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.library-source .library-source-check {
+  font-size: 16px;
+  flex-shrink: 0;
+  opacity: 0;
+  transform: scale(0.5);
+  transition:
+    opacity var(--motion-quick),
+    transform var(--motion-enter) var(--motion-ease);
+}
+.library-source[data-selected="true"] .library-source-check {
+  opacity: 1;
+  transform: scale(1);
+}
+.library-source-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .library-source-heading {
   align-items: center;
@@ -277,7 +319,7 @@
   align-items: center;
   white-space: nowrap;
 }
-@container (max-width: 297px) {
+@container (max-width: 267px) {
   .library-settings-header .library-clear-text {
     display: none;
   }
@@ -321,5 +363,168 @@
 
   .rule-reader-actions .MuiButton-startIcon {
     display: none;
+  }
+}
+
+/* The filter lives on the dialog paper, outside the scrolling panes. */
+.library-dialog .library-settings {
+  scrollbar-gutter: stable;
+  padding-block-end: 68px;
+}
+.library-dialog[data-filter="true"]
+  .library-workspace[data-settings-open="false"]
+  .rule-reader
+  > .MuiStack-root:last-child {
+  padding-inline-end: 68px;
+}
+.library-dialog .library-filter {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: 16px;
+  inset-block-end: 14px;
+  width: 46px;
+  height: 46px;
+  max-width: calc(100% - 32px);
+  max-height: max(46px, calc(100% - 26px));
+  overflow: hidden;
+  border-radius: 23px;
+  color: var(--filter-fill);
+  background-color: var(--filter-surface);
+  outline: 1px solid var(--filter-line);
+  outline-offset: -1px;
+  transition:
+    width var(--motion-enter) var(--motion-ease),
+    height var(--motion-enter) var(--motion-ease),
+    background-color var(--motion-standard),
+    color var(--motion-standard),
+    box-shadow var(--motion-standard);
+}
+.library-dialog .library-filter[data-open="false"][data-active="true"] {
+  background-color: var(--filter-fill);
+  color: var(--filter-ink);
+  background-image: none;
+}
+.library-dialog .library-filter[data-open="true"] {
+  width: 218px;
+  height: var(--filter-height);
+}
+.library-filter .library-filter-trigger {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 1;
+  width: 46px;
+  height: 46px;
+  color: inherit;
+}
+.library-filter-symbol {
+  position: relative;
+  display: grid;
+  transition:
+    transform var(--motion-standard),
+    opacity var(--motion-quick);
+}
+.library-filter-symbol b {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 15px;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  border-radius: 9px;
+  background: var(--filter-ink);
+  color: var(--filter-fill);
+}
+.library-filter .library-filter-close {
+  position: absolute;
+  font-size: 20px;
+  opacity: 0;
+  transform: scale(0.6) rotate(-45deg);
+  transition:
+    transform var(--motion-enter) var(--motion-ease),
+    opacity var(--motion-quick);
+}
+.library-filter[data-open="true"] .library-filter-symbol {
+  opacity: 0;
+  transform: scale(0.6) rotate(45deg);
+}
+.library-filter[data-open="true"] .library-filter-close {
+  opacity: 1;
+  transform: none;
+}
+.library-filter-content {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    visibility 0s linear var(--motion-quick),
+    opacity var(--motion-quick),
+    transform var(--motion-standard);
+}
+.library-filter[data-open="true"] .library-filter-content {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s, 55ms, 55ms;
+}
+.library-filter .library-filter-label {
+  padding-inline: 18px 46px;
+  line-height: 46px;
+  font-weight: 650;
+  overflow: hidden;
+  flex: none;
+  text-overflow: ellipsis;
+}
+.library-filter-choices {
+  padding: 0 8px 8px;
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  overflow: hidden;
+  color: inherit;
+}
+.library-filter-choices :is(.MuiFormControlLabel-root, .MuiButton-root) {
+  display: flex;
+  min-height: 0;
+  max-height: 40px;
+  margin: 0;
+  width: 100%;
+  border-radius: 14px;
+}
+.library-filter-choices .MuiFormControlLabel-root {
+  color: var(--filter-text);
+  transition: background-color var(--motion-quick);
+}
+.library-filter-choices .MuiFormControlLabel-root[data-checked="true"] {
+  background-color: var(--filter-selected);
+}
+.library-filter-choices .MuiFormControlLabel-root:hover {
+  background-color: var(--filter-hover);
+}
+.library-filter-choices .MuiTypography-root {
+  font-size: 0.875rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .library-filter[data-open="false"] .library-filter-symbol {
+    animation: filter-change 300ms var(--motion-ease);
+  }
+  @keyframes filter-change {
+    0% {
+      transform: scale(0.72) rotate(-12deg);
+    }
+    55% {
+      transform: scale(1.14);
+    }
+    100% {
+      transform: none;
+    }
   }
 }

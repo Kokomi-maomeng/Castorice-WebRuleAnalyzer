@@ -7,6 +7,7 @@ import type {
   RequestFilter,
   ScanTask,
   TaskEvent,
+  LogPage,
 } from "../types";
 import { active, errorMessage } from "../utils/format";
 
@@ -16,6 +17,8 @@ export function useScan(id: string, filter: RequestFilter) {
   const [requests, setRequests] = useState<NetworkRequest[]>([]);
   const [total, setTotal] = useState(0);
   const [logs, setLogs] = useState<TaskEvent[]>([]);
+  const [removed, setRemoved] = useState("");
+  const [archive, setArchive] = useState<LogPage>();
   const [connection, setConnection] = useState("");
   const [syncingResults, setSyncingResults] = useState(false);
   const query = new URLSearchParams({
@@ -32,6 +35,8 @@ export function useScan(id: string, filter: RequestFilter) {
   const filterChanged = useRef<() => void>(undefined);
 
   useLayoutEffect(() => {
+    setRemoved("");
+    setArchive(undefined);
     setLogs([]);
     setDomains([]);
     setRequests([]);
@@ -70,6 +75,25 @@ export function useScan(id: string, filter: RequestFilter) {
       }
     }
 
+    function missing(e: unknown) {
+      if (signal.aborted || !(e instanceof APIError) || e.status !== 404)
+        return false;
+      terminal = settled = true;
+      retry = queued = false;
+      closeStream();
+      controller.abort();
+      setLogs([]);
+      setDomains([]);
+      setRequests([]);
+      setTotal(0);
+      setArchive(undefined);
+      setTask(undefined);
+      setSyncingResults(false);
+      setConnection("");
+      setRemoved(id);
+      return true;
+    }
+
     async function refresh() {
       if (signal.aborted || busy || !queued) return;
       busy = true;
@@ -85,14 +109,22 @@ export function useScan(id: string, filter: RequestFilter) {
           settled ? undefined : get<DomainRecord[]>(`${endpoint}/domains`),
           settled
             ? undefined
-            : get<TaskEvent[]>(`${endpoint}/logs?after=${cursor}`),
+            : afterEnd
+              ? get<LogPage>(`${endpoint}/logs/page`)
+              : get<TaskEvent[]>(`${endpoint}/logs?after=${cursor}`),
           rows,
         ]);
         if (signal.aborted) return;
         if (d) setDomains(d);
-        if (l?.length) {
+        // Use the final committed page even after a disconnect or pruning.
+        if (l && !Array.isArray(l)) {
+          cursor = l.last_id;
+          setLogs(l.items);
+          setArchive(l);
+        } else if (l?.length) {
+          const gap = cursor > 0 && l[0].id !== cursor + 1;
           cursor = l[l.length - 1].id;
-          setLogs((old) => [...old, ...l].slice(-2000));
+          setLogs((old) => (gap ? l : [...old, ...l].slice(-2000)));
         }
         if (requestQuery === latestQuery.current) {
           setRequests(result.items);
@@ -106,7 +138,7 @@ export function useScan(id: string, filter: RequestFilter) {
         retry = false;
         setConnection("");
       } catch (e) {
-        if (!signal.aborted) {
+        if (!signal.aborted && !missing(e)) {
           retry = true;
           setConnection(errorMessage(e));
         }
@@ -139,14 +171,7 @@ export function useScan(id: string, filter: RequestFilter) {
         const t = await get<ScanTask>(endpoint);
         if (revision === statusRevision) update(t);
       } catch (e) {
-        if (!signal.aborted) {
-          setConnection(errorMessage(e));
-          if (e instanceof APIError && e.status === 404) {
-            terminal = true;
-            settled = true;
-            closeStream();
-          }
-        }
+        if (!signal.aborted && !missing(e)) setConnection(errorMessage(e));
       } finally {
         loadingStatus = false;
       }
@@ -166,7 +191,24 @@ export function useScan(id: string, filter: RequestFilter) {
       if (fetchedQuery && latestQuery.current !== fetchedQuery)
         requestRefresh();
     };
+    // A finished task has no live stream. Recheck on return and when
+    // the user keeps two windows side by side.
+    let lastCheck = Date.now();
+    function recheck() {
+      if (!settled || signal.aborted || document.hidden || loadingStatus)
+        return;
+      lastCheck = Date.now();
+      loadingStatus = true;
+      void get<ScanTask>(endpoint)
+        .catch(missing)
+        .finally(() => {
+          loadingStatus = false;
+        });
+    }
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
     const fallback = setInterval(() => {
+      if (Date.now() - lastCheck >= 15000) recheck();
       if (
         stream?.readyState !== EventSource.OPEN ||
         Date.now() - lastStatusAt >= 5000
@@ -178,6 +220,8 @@ export function useScan(id: string, filter: RequestFilter) {
       controller.abort();
       closeStream();
       clearInterval(fallback);
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
       filterChanged.current = undefined;
     };
   }, [id]);
@@ -194,6 +238,8 @@ export function useScan(id: string, filter: RequestFilter) {
     total,
     logs,
     connection,
+    archive,
+    removed,
     syncingResults,
   };
 }

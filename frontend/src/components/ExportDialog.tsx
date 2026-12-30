@@ -1,3 +1,4 @@
+import OverflowTooltip from "./OverflowTooltip";
 import { serviceMessage } from "../i18n/service";
 import { locale, tr } from "../i18n";
 import { Tooltip } from "@mui/material";
@@ -58,7 +59,8 @@ import type {
   ScanTask,
   Settings,
 } from "../types";
-import { api, copy, download } from "../services/api";
+import { useVerifiedExport } from "../hooks/useVerifiedExport";
+import { api, download } from "../services/api";
 import useRuleUpdates from "../hooks/useRuleUpdates";
 import useRangeSelection from "../hooks/useRangeSelection";
 import { moveListFocus, selectAllInList } from "../utils/selection";
@@ -67,9 +69,12 @@ import ExportPopover, { type ExportMenu, RuleDownloads } from "./ExportPopover";
 import ContextHelp from "./ContextHelp";
 import SegmentedControl from "./SegmentedControl";
 import NumberedTextEditor, { lineNumberText } from "./NumberedTextEditor";
+import { exportFormats, type ExportPreferences } from "../utils/exportOptions";
 import "../styles/export.css";
 
 interface Props {
+  preferences: ExportPreferences;
+  onPreferencesChange: (value: ExportPreferences) => void;
   open?: boolean;
   onExited?: () => void;
   task: ScanTask;
@@ -97,11 +102,10 @@ const scopes: { value: ExportJob["mode"]; label: string }[] = [
     },
   },
 ];
-const formats: { value: ExportFormat; label: string }[] = [
-  { value: "clash", label: "Clash / Mihomo YAML" },
-  { value: "provider", label: "Mihomo Rule Provider" },
-  { value: "singbox", label: "sing-box Source Rule Set v3" },
-];
+const formats = (Object.keys(exportFormats) as ExportFormat[]).map((value) => ({
+  value,
+  label: exportFormats[value],
+}));
 const ruleSourcesPath = "/rules/sources?compact=true";
 
 function entryKey(entry: ExportResult["entries"][number]) {
@@ -177,12 +181,12 @@ function Pager(p: {
   );
 }
 export default function ExportDialog(p: Props) {
-  const [settingsOpen, setSettingsOpen] = useState(true);
-  const [mode, setMode] = useState<ExportJob["mode"]>("observed");
+  const { settingsOpen, mode, suffix } = p.preferences;
+  const categoryInput = useRef<HTMLInputElement>(null);
+  const focusCategory = useRef(false);
   const [format, setFormat] = useState<ExportFormat>(p.settings.export_format);
   const [policy, setPolicy] = useState(p.settings.policy);
   const [filename, setFilename] = useState(defaultFilename);
-  const [suffix, setSuffix] = useState(false);
   const [listOnly, setListOnly] = useState(false);
   const [menu, setMenu] = useState<ExportMenu>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
@@ -204,14 +208,9 @@ export default function ExportDialog(p: Props) {
   const [error, setError] = useState("");
   const [libraryError, setLibraryError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [verifying, setVerifying] = useState(false);
   const [loadingLibrary, setLoadingLibrary] = useState(true);
   const [loadingCategory, setLoadingCategory] = useState(false);
   const [reload, setReload] = useState(0);
-  const [copyPreview, setCopyPreview] = useState<{
-    key: string;
-    content: string;
-  }>();
   const [manualCopy, setManualCopy] = useState(false);
   const [editingKey, setEditingKey] = useState<string>();
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(
@@ -256,7 +255,7 @@ export default function ExportDialog(p: Props) {
     let pending = false;
     let catalog = "";
     async function load() {
-      if (pending) return;
+      if (pending || document.hidden) return;
       pending = true;
       try {
         const request = { signal: controller.signal };
@@ -286,9 +285,14 @@ export default function ExportDialog(p: Props) {
       }
     }
     void load();
+    const resume = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener("visibilitychange", resume);
     const timer = setInterval(() => void load(), 3000);
     return () => {
       controller.abort();
+      document.removeEventListener("visibilitychange", resume);
       clearInterval(timer);
     };
   }, [applyCategories, reload, revision, inFlightSources, setSources]);
@@ -477,8 +481,38 @@ export default function ExportDialog(p: Props) {
     !needsCategory &&
     !error &&
     !(mode === "merged" && libraryError);
+  const {
+    verifying,
+    verifiedCopy,
+    prepareCopy,
+    copyContentNow,
+    withFreshResult,
+  } = useVerifiedExport({
+    job,
+    key,
+    result,
+    draft,
+    open: p.open ?? true,
+    notify: p.notify,
+    failed: (e) => {
+      setError(errorMessage(e));
+      setReload((v) => v + 1);
+    },
+  });
   const fresh =
     valid && !loading && !verifying && currentScope && preview?.key === key;
+  // Small edits revalidate in a few frames. Show the disabled palette if
+  // the server takes longer, without flashing between consecutive edits.
+  const revalidating = valid && !fresh;
+  const [slowRefresh, setSlowRefresh] = useState(false);
+  useEffect(() => {
+    if (!revalidating) {
+      setSlowRefresh(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowRefresh(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [revalidating]);
   const entries = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (
@@ -594,27 +628,6 @@ export default function ExportDialog(p: Props) {
     ...(result?.warnings.filter((w) => w !== suffixWarning) || []),
   ];
 
-  function useFreshResult(action: (result: ExportResult) => Promise<unknown>) {
-    if (!fresh || !result) return;
-    // Revalidate selected versions at the final action, including changes between polls.
-    if (mode === "observed") {
-      void action(result).catch((e) => p.notify(errorMessage(e)));
-      return;
-    }
-    setVerifying(true);
-    void api<ExportResult>("/export", "POST", job)
-      .then((current) => action(current))
-      .catch((e) => {
-        setError(errorMessage(e));
-        setReload((v) => v + 1);
-      })
-      .finally(() => {
-        if (mounted.current) setVerifying(false);
-      });
-  }
-
-  const verifiedCopy =
-    copyPreview?.key === key ? copyPreview.content : undefined;
   function toggleEditing() {
     if (editing) {
       setEditingKey(undefined);
@@ -628,20 +641,15 @@ export default function ExportDialog(p: Props) {
   function copyContent() {
     if (!fresh || !result) return;
     if (mode === "merged" && verifiedCopy === undefined) {
-      useFreshResult(async (current) => {
-        setCopyPreview({ key, content: current.content });
-        p.notify(tr("已核对规则版本，点击「复制内容」复制"));
-      });
+      prepareCopy();
       return;
     }
-    void copy(draft ?? verifiedCopy ?? result.content)
-      .then(() => p.notify(tr("完整规则已复制")))
-      .catch((e) => {
-        setTab(1);
-        setEditingKey(undefined);
-        setManualCopy(true);
-        p.notify(errorMessage(e));
-      });
+    copyContentNow((e) => {
+      setTab(1);
+      setEditingKey(undefined);
+      setManualCopy(true);
+      p.notify(errorMessage(e));
+    });
   }
 
   return (
@@ -660,9 +668,11 @@ export default function ExportDialog(p: Props) {
       className="export-dialog"
     >
       <DialogTitle id="export-dialog-heading" className="export-title">
-        <Box component="span" id="export-dialog-title">
-          {tr("预览与导出规则")}
-        </Box>
+        <OverflowTooltip title={tr("预览与导出规则")}>
+          <Box component="span" id="export-dialog-title">
+            {tr("预览与导出规则")}
+          </Box>
+        </OverflowTooltip>
         {scopeWarnings.length > 0 && (
           <ContextHelp
             label={tr("查看抓取与范围提示")}
@@ -672,33 +682,39 @@ export default function ExportDialog(p: Props) {
             {scopeWarnings.map(tipText).join("\n\n")}
           </ContextHelp>
         )}
-        <Button
-          size="small"
-          startIcon={<TuneRounded />}
-          endIcon={
-            <ExpandMoreRounded
-              sx={{
-                transform: settingsOpen ? "rotate(180deg)" : "none",
-                transition: (theme) =>
-                  theme.transitions.create("transform", {
-                    duration: theme.transitions.duration.short,
-                  }),
-              }}
-            />
-          }
-          aria-expanded={settingsOpen}
-          aria-controls="export-settings"
-          sx={{ ml: "auto", flexShrink: 0 }}
-          onClick={() => {
-            if (settingsOpen) {
-              setCategoryOpen(false);
-              closeMenu();
+        <OverflowTooltip title={tr("导出设置")} selector=".export-toggle-label">
+          <Button
+            size="small"
+            aria-label={tr("导出设置")}
+            startIcon={<TuneRounded />}
+            endIcon={
+              <ExpandMoreRounded
+                sx={{
+                  transform: settingsOpen ? "rotate(180deg)" : "none",
+                  transition: (theme) =>
+                    theme.transitions.create("transform", {
+                      duration: theme.transitions.duration.short,
+                    }),
+                }}
+              />
             }
-            setSettingsOpen(!settingsOpen);
-          }}
-        >
-          {tr("导出设置")}
-        </Button>
+            aria-expanded={settingsOpen}
+            aria-controls="export-settings"
+            sx={{ ml: "auto", flexShrink: 0 }}
+            onClick={() => {
+              if (settingsOpen) {
+                setCategoryOpen(false);
+                closeMenu();
+              }
+              p.onPreferencesChange({
+                ...p.preferences,
+                settingsOpen: !settingsOpen,
+              });
+            }}
+          >
+            <span className="export-toggle-label">{tr("导出设置")}</span>
+          </Button>
+        </OverflowTooltip>
         <IconButton
           aria-label={tr("关闭导出")}
           onClick={p.onClose}
@@ -713,6 +729,13 @@ export default function ExportDialog(p: Props) {
       >
         <Collapse
           in={settingsOpen}
+          onEntered={() => {
+            if (focusCategory.current) categoryInput.current?.focus();
+            focusCategory.current = false;
+          }}
+          onExit={() => {
+            focusCategory.current = false;
+          }}
           className="export-settings-collapse"
           slotProps={{
             root: { id: "export-settings", inert: !settingsOpen },
@@ -726,7 +749,7 @@ export default function ExportDialog(p: Props) {
               options={scopes}
               value={mode}
               onChange={(next) => {
-                setMode(next);
+                p.onPreferencesChange({ ...p.preferences, mode: next });
                 setStateFilter("all");
                 setExcluded((old) => (old.size ? new Set() : old));
                 setPage(0);
@@ -818,9 +841,9 @@ export default function ExportDialog(p: Props) {
                       {values.map((c, index) => {
                         const { key, ...props } = getItemProps({ index });
                         return (
-                          <Tooltip
+                          <OverflowTooltip
                             key={key}
-                            describeChild
+                            selector=".MuiChip-label"
                             title={`${c.name} · ${c.source}`}
                           >
                             <Chip
@@ -828,7 +851,7 @@ export default function ExportDialog(p: Props) {
                               label={`${c.name} · ${c.source}`}
                               size="small"
                             />
-                          </Tooltip>
+                          </OverflowTooltip>
                         );
                       })}
                     </Box>
@@ -836,6 +859,7 @@ export default function ExportDialog(p: Props) {
                   renderInput={(params) => (
                     <TextField
                       {...params}
+                      inputRef={categoryInput}
                       label={tr("规则分类")}
                       error={
                         !loadingLibrary && !libraryError && !hasRuleCategories
@@ -914,6 +938,19 @@ export default function ExportDialog(p: Props) {
             </Box>
           )}
         </Collapse>
+        {needsCategory && !settingsOpen && (
+          <Button
+            size="small"
+            sx={{ alignSelf: "flex-start" }}
+            aria-controls="export-settings"
+            onClick={() => {
+              focusCategory.current = true;
+              p.onPreferencesChange({ ...p.preferences, settingsOpen: true });
+            }}
+          >
+            {tr("选择分类以合并导出")}
+          </Button>
+        )}
         {error && (
           <Alert
             severity="error"
@@ -986,7 +1023,10 @@ export default function ExportDialog(p: Props) {
                     size="small"
                     checked={suffix}
                     onChange={(_, checked) => {
-                      setSuffix(checked);
+                      p.onPreferencesChange({
+                        ...p.preferences,
+                        suffix: checked,
+                      });
                       setExcluded(new Set());
                       setPage(0);
                     }}
@@ -1010,7 +1050,7 @@ export default function ExportDialog(p: Props) {
               <Stack direction="row" className="preview-counts">
                 <Chip
                   label={tr(
-                    "重复或覆盖 {0} 条",
+                    "重复或覆盖（去重）{0} 条",
                     emptySelection ? 0 : result.duplicate_or_covered,
                   )}
                 />
@@ -1089,8 +1129,15 @@ export default function ExportDialog(p: Props) {
               </TextField>
               <Button
                 size="small"
+                variant="contained"
                 startIcon={<RefreshRounded />}
                 disabled={!excluded.size}
+                sx={{
+                  "&.Mui-disabled": {
+                    outline: "1px dashed var(--app-disabled-outline)",
+                    outlineOffset: "-1px",
+                  },
+                }}
                 onClick={() => setExcluded(new Set())}
               >
                 {tr("恢复全选")}
@@ -1317,18 +1364,23 @@ export default function ExportDialog(p: Props) {
       <DialogActions
         className="export-actions"
         disableSpacing
-        aria-busy={loading || verifying}
+        aria-busy={loading || verifying || loadingCategory}
         sx={{
           px: 2,
           py: 1.25,
           flexWrap: "wrap",
           gap: 0.5,
-          // A transient revalidation disables the actions without flashing gray.
-          ...(valid &&
-            !fresh && {
-              "& .export-copy-action.Mui-disabled": { color: "primary.main" },
+          ...(revalidating &&
+            !slowRefresh && {
+              "& .export-copy-action.Mui-disabled": {
+                color: "primary.main",
+                bgcolor: "transparent",
+              },
               ...(validFilename && {
-                "& > .MuiButton-text.Mui-disabled": { color: "primary.main" },
+                "& > .MuiButton-text.Mui-disabled": {
+                  color: "primary.main",
+                  bgcolor: "transparent",
+                },
                 "& .MuiButton-contained.Mui-disabled": {
                   bgcolor: "primary.main",
                   color: "primary.contrastText",
@@ -1341,7 +1393,7 @@ export default function ExportDialog(p: Props) {
           <Button
             disabled={!canSaveFile}
             onClick={() =>
-              useFreshResult((current) =>
+              withFreshResult((current) =>
                 download(
                   current.attribution,
                   current.filename + ".sources.txt",
@@ -1357,7 +1409,7 @@ export default function ExportDialog(p: Props) {
             {tr("下载来源说明")}
           </Button>
         )}
-        <Box className="export-save-controls">
+        <Box className="export-save-controls" data-merged={mode === "merged"}>
           <Button
             className="export-copy-action"
             startIcon={<ContentCopyRounded />}
@@ -1366,7 +1418,9 @@ export default function ExportDialog(p: Props) {
           >
             {mode === "merged" && verifiedCopy === undefined
               ? tr("校验并准备复制")
-              : tr("复制内容")}
+              : mode === "merged"
+                ? tr("复制已核对快照")
+                : tr("复制内容")}
           </Button>
           <TextField
             className="export-filename"
@@ -1380,7 +1434,7 @@ export default function ExportDialog(p: Props) {
             startIcon={<DownloadRounded />}
             disabled={!canSaveFile}
             onClick={() =>
-              useFreshResult((current) =>
+              withFreshResult((current) =>
                 download(
                   draft ?? current.content,
                   current.filename,

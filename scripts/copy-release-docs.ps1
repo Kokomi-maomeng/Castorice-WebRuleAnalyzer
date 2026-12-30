@@ -6,6 +6,7 @@ New-Item -ItemType Directory -Path $target -Force | Out-Null
 $guides = @(
     '用户运行说明.md',
     'ARCHITECTURE.md',
+    'QUICKSTART.md',
     'EXPORT-INTEGRATION.md',
     'RELEASE-WORKFLOW.md',
     'TEST-REPORT.md',
