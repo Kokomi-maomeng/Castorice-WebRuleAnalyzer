@@ -3,8 +3,8 @@ module github.com/castorice/Castorice-WebRuleAnalyzer/backend
 go 1.26.12
 
 require (
-	github.com/chromedp/cdproto v0.162.6
-	github.com/chromedp/chromedp v0.24.8
+	github.com/chromedp/cdproto v0.162.7
+	github.com/chromedp/chromedp v0.25.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
 	github.com/quic-go/quic-go v0.67.0
