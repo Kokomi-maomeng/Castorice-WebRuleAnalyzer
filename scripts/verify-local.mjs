@@ -80,6 +80,14 @@ async function verifyScanTimes(page, task) {
   assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
   assert.deepEqual(await card.locator('time').evaluateAll(list => list.map(item => item.dateTime)),
     [task.started_at, task.ended_at]);
+  assert.equal(await page.locator('.analysis-scan-info').count(), 0);
+  assert(await card.locator('.scan-record').evaluate(line => {
+    const style = getComputedStyle(line);
+    return line.textContent.startsWith('本次 · 快速 · ') && line.textContent.includes('独立临时 Profile') &&
+      line.getBoundingClientRect().top >= line.previousElementSibling.getBoundingClientRect().bottom - 1 &&
+      line.clientHeight <= parseFloat(style.lineHeight) + parseFloat(style.paddingTop) +
+        parseFloat(style.paddingBottom) + 1 && line.scrollWidth <= line.clientWidth + 1;
+  }), 'The saved configuration fits on one line below the two timestamps');
   const [button, panel] = await Promise.all([trigger.boundingBox(), card.boundingBox()]);
   assert(panel.y >= button.y + button.height && panel.y < button.y + button.height + 10);
   assert(Math.abs(panel.x + panel.width / 2 - button.x - button.width / 2) < 2);
@@ -238,6 +246,15 @@ async function verifyLiveHistory(page, fixturePort, screenshots) {
   await progress.waitFor();
   await page.locator('.analysis-status').getByText('正在采集').waitFor();
   const top = (await page.locator('.workspace').boundingBox()).y;
+  await button('帮助').click();
+  const overlay = page.getByRole('region', {name: '帮助'});
+  await overlay.getByRole('radio', { name: '图片超时' }).check();
+  assert(await page.locator('main').evaluate(main => main.inert));
+  assert.equal((await request('/scans/active')).status, 'running');
+  await page.keyboard.press('Escape');
+  await overlay.waitFor({state:'hidden'});
+  assert(await progress.isVisible() && await button('停止采集').isEnabled());
+  assert.equal((await page.locator('.workspace').boundingBox()).y, top);
   await history();
   assert.equal((await page.locator('.workspace').boundingBox()).y, top);
   const widths = [1220, 851, 560, 491, 390, 320, 256];
@@ -585,7 +602,7 @@ async function verify(name, fixturePort) {
     assert(await observedCheckbox.isChecked(), 'Ctrl+A selects preview entries after clicking the row text');
     assert.equal(await preview.getByText(/^抓取 \d+ 个域名$/).count(), 0);
     const files = [];
-    for (const [i, format] of ['Clash / Mihomo', 'Rule Provider', 'sing-box'].entries()) {
+    for (const [i, format] of ['Clash / Mihomo', 'Rule Provider', 'sing-box', '纯域名 TXT'].entries()) {
       if (i === 1) await page.setViewportSize({ width: 1220, height: 800 });
       if (i > 0) {
         await page.getByRole('radiogroup', { name: '输出格式', exact: true }).getByRole('radio', { name: new RegExp(format, 'i') }).check();
@@ -597,6 +614,23 @@ async function verify(name, fixturePort) {
       assert(content.includes('scan.test'), `${format} contains observations`);
       if (format === 'sing-box') assert.equal(JSON.parse(content).version, 3);
       if (format === 'Rule Provider') assert(content.includes('payload:'));
+      if (format === '纯域名 TXT') {
+        assert.equal(output.suggestedFilename(), 'castorice-rules.txt');
+        assert.equal(content, 'api.scan.test\nassets.scan.test\nscan.test\n');
+        assert.equal(await preview.getByRole('checkbox', {name:/DOMAIN-SUFFIX/}).count(),0);
+        const txt = preview.getByRole('radio', {name:format});
+        await txt.click();
+        const roots = preview.getByRole('checkbox', {name:'仅保留主域名'});
+        await roots.check();
+        await page.keyboard.press('Escape');
+        await roots.waitFor({state:'hidden'});
+        await preview.getByRole('tab', {name:'文件内容'}).click();
+        await preview.locator('.preview-file-text').filter({hasText:/^scan\.test$/}).waitFor();
+        const event = page.waitForEvent('download');
+        await preview.getByRole('button', {name:'下载文件'}).click();
+        const rootFile = await event;
+        assert.equal(await readFile(await rootFile.path(), 'utf8'), 'scan.test\n');
+      }
       files.push(format);
     }
     await page.getByRole('button', { name: '关闭导出', exact: true }).click();

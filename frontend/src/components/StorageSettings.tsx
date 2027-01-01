@@ -1,5 +1,5 @@
 import { tr } from "../i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   Alert,
   Button,
@@ -17,6 +17,7 @@ import type { Settings, StorageUsage } from "../types";
 import { api } from "../services/api";
 import { errorMessage, tipText } from "../utils/format";
 import { exportFormats } from "../utils/exportOptions";
+import StorageDirectory from "./StorageDirectory";
 
 export function validLogLimit(value: number) {
   return validInteger(value, 0, 100000);
@@ -32,6 +33,7 @@ export default function StorageSettings({
   notify: (message: string) => void;
 }) {
   const limit = settings.task_event_limit ?? 2000;
+  const policyHint = useId();
   const [usage, setUsage] = useState<StorageUsage>();
   const [unavailable, setUnavailable] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -74,15 +76,10 @@ export default function StorageSettings({
     <>
       <div className="settings-defaults">
         <section className="defaults-group" aria-label={tr("导出")}>
-          <header className="defaults-heading">
-            <h3>
-              <FileDownloadOutlined fontSize="small" />
-              {tr("导出")}
-            </h3>
-            <Typography variant="caption" color="text.secondary">
-              {tr("可在预览时调整格式和策略组")}
-            </Typography>
-          </header>
+          <h3 className="defaults-heading">
+            <FileDownloadOutlined fontSize="small" />
+            {tr("导出")}
+          </h3>
           <TextField
             {...cardField}
             select
@@ -102,21 +99,31 @@ export default function StorageSettings({
           </TextField>
           <TextField
             {...cardField}
-            label={tr("策略组名称")}
+            label={
+              <>
+                {tr("策略组名称")}
+                <span
+                  id={policyHint}
+                  className="defaults-hint"
+                  aria-hidden="true"
+                >
+                  {tr("仅用于 Clash / Mihomo YAML")}
+                </span>
+              </>
+            }
+            slotProps={{
+              ...cardField.slotProps,
+              htmlInput: { "aria-describedby": policyHint },
+            }}
             value={settings.policy}
             onChange={(e) => onChange({ policy: e.target.value })}
           />
         </section>
         <section className="defaults-group" aria-label={tr("日志")}>
-          <header className="defaults-heading">
-            <h3>
-              <ListAltRounded fontSize="small" />
-              {tr("日志")}
-            </h3>
-            <Typography variant="caption" color="text.secondary">
-              {tr("设为 0 保留全部，任务结束后可翻页或导出")}
-            </Typography>
-          </header>
+          <h3 className="defaults-heading">
+            <ListAltRounded fontSize="small" />
+            {tr("日志")}
+          </h3>
           <TextField
             {...cardField}
             select
@@ -132,6 +139,7 @@ export default function StorageSettings({
           </TextField>
           <IntegerCard
             label={tr("每个新任务保留的日志条数")}
+            hint={tr("0 保留全部")}
             name="task_event_limit"
             value={limit}
             min={0}
@@ -163,12 +171,18 @@ export default function StorageSettings({
         </Button>
       </div>
       {window.castoriceDesktop && (
-        <dl className="storage-paths">
-          <dt>{tr("数据目录：")}</dt>
-          <dd>{window.castoriceDesktop.dataDir}</dd>
-          <dt>{tr("导出目录：")}</dt>
-          <dd>{window.castoriceDesktop.exportDir}</dd>
-        </dl>
+        <div className="storage-paths">
+          <StorageDirectory
+            target="data"
+            path={window.castoriceDesktop.dataDir}
+            notify={notify}
+          />
+          <StorageDirectory
+            target="exports"
+            path={window.castoriceDesktop.exportDir}
+            notify={notify}
+          />
+        </div>
       )}
       <Dialog
         open={confirm}

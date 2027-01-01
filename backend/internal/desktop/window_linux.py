@@ -191,6 +191,32 @@ def main():
         event.window.set_cursor(Gdk.Cursor.new_from_name(event.window.get_display(), name) if name else None)
         return False
 
+    def open_directory(action):
+        _, key, request = action.split(":", 2)
+        path = config["directories"].get(key)
+        if not path or not request or len(request) > 40 or closing:
+            return
+        status = "unavailable"
+        try:
+            if os.path.isdir(path) and os.path.realpath(path) == path:
+                uri = Gio.File.new_for_path(path).get_uri()
+                if Gio.AppInfo.launch_default_for_uri(uri, None):
+                    status = "opened"
+        except (GLib.Error, OSError):
+            pass
+        if status != "opened":
+            # WebKit may no longer have clipboard activation after a native reply.
+            try:
+                clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                clipboard.set_text(path, -1)
+                clipboard.store()
+                status = "copied"
+            except (GLib.Error, AttributeError, RuntimeError):
+                pass
+        name = json.dumps("castorice-directory-" + request)
+        js = f"window.dispatchEvent(new CustomEvent({name}, {{detail: {json.dumps(status)}}}));"
+        view.evaluate_javascript(js, -1, None, None, None, None, None)
+
     def command(_manager, message):
         if not (view.get_uri() or "").startswith(origin + "/"):
             return
@@ -204,6 +230,8 @@ def main():
             (window.unmaximize if window.is_maximized() else window.maximize)()
         elif action == "close":
             window.close()
+        elif action.startswith("open-directory:") and action.count(":") == 2:
+            open_directory(action)
         elif action == "move" and last_press is not None:
             window.get_window().begin_move_drag_for_device(*last_press)
 

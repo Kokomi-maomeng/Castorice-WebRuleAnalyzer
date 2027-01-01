@@ -1,4 +1,4 @@
-# v3.1 文档
+# v3.2 文档
 
 - [English quick start](QUICKSTART.md)
 - [使用说明](用户运行说明.md)和[导出接入](EXPORT-INTEGRATION.md)说明如何运行应用、采集流量和接入客户端。
@@ -11,6 +11,7 @@
 
 | 版本 | 记录 |
 | --- | --- |
+| v3.1 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v3.1/docs/TEST-REPORT.md) |
 | v3.0 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v3.0/docs/TEST-REPORT.md) |
 | v2.6 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v2.6/docs/TEST-REPORT.md) |
 | v2.5 | [验收报告](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/blob/v2.5/docs/TEST-REPORT.md) |

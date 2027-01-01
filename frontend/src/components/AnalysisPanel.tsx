@@ -3,7 +3,6 @@ import OverflowTooltip from "./OverflowTooltip";
 import { locale, tr } from "../i18n";
 import { moveListFocus } from "../utils/selection";
 import ContextHelp from "./ContextHelp";
-import AnalysisHelp from "./AnalysisHelp";
 import { scanTargetLabel } from "../utils/scanAddress";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Instance } from "@popperjs/core";
@@ -47,7 +46,6 @@ import {
   DataObjectRounded,
   DeleteOutlineRounded,
   HubRounded,
-  HelpOutlineRounded,
   PauseRounded,
   RadioButtonCheckedRounded,
   RouteRounded,
@@ -60,7 +58,6 @@ import type {
   NetworkRequest,
   PageRecord,
   RequestFilter,
-  ScanOptions,
   ScanTask,
   TaskEvent,
   LogPage,
@@ -81,8 +78,8 @@ import {
 import { copy } from "../services/api";
 interface Props {
   task?: ScanTask;
-  options: ScanOptions;
   browserManaged: boolean;
+  onTimeouts: () => void;
   connection?: string;
   syncingResults?: boolean;
   requests: NetworkRequest[];
@@ -229,7 +226,8 @@ const observationNames: Record<string, string> = {
   },
 };
 
-function describeScan(options: ScanOptions, browser: string, managed: boolean) {
+function describeScan(task: ScanTask, managed: boolean) {
+  const { options, browser } = task;
   const selected = (options.browser_path || "").split(/[\\/]/).at(-1);
   const name =
     browser ||
@@ -238,12 +236,44 @@ function describeScan(options: ScanOptions, browser: string, managed: boolean) {
     options.max_seconds > 0
       ? tr("{0}s 上限", options.max_seconds)
       : tr("时长未记录");
-  return tr(
+  const summary = tr(
     "{0} · {1} · {2} · 独立临时 Profile",
     modeNames[options.mode] || tr("扫描"),
     limit,
     name,
   );
+  return tr(
+    "本次 · {0}{1}",
+    summary,
+    task.ip_count > 0 ? tr(" · 另有 {0} 个 IP 主机", task.ip_count) : "",
+  );
+}
+
+// Measure the rendered labels, including localized text and variable counts.
+// Only fall back to two rows if even the text alone would be clipped.
+function useTabFit(requests: number | undefined, pages: number) {
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = row.current;
+    const list = host?.querySelector<HTMLElement>('[role="tablist"]');
+    if (!host || !list || !host.parentElement) return;
+    let width = 0;
+    const fit = () => {
+      if (!host.clientWidth || host.clientWidth === width) return;
+      width = host.clientWidth;
+      for (const layout of ["full", "compact", "text", "grid"]) {
+        host.dataset.layout = layout;
+        if (list.scrollWidth <= list.clientWidth) break;
+      }
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    // Observe the panel, whose height is independent of the tab rows.
+    observer.observe(host.parentElement);
+    return () => observer.disconnect();
+  }, [locale(), String(requests ?? "").length, String(pages).length]);
+  return row;
 }
 
 export default function AnalysisPanel(p: Props) {
@@ -256,7 +286,6 @@ export default function AnalysisPanel(p: Props) {
     setDetail(request);
     setDetailOpen(true);
   }
-  const previousTab = useRef(0);
   const [logFilter, setLogFilter] = useState("");
   const [cleared, setCleared] = useState(0);
   const t = p.task;
@@ -275,18 +304,6 @@ export default function AnalysisPanel(p: Props) {
       tone: "info",
     });
   }
-  const recordedInfo = t
-    ? tr(
-        "本次 · {0}{1}",
-        describeScan(t.options, t.browser || "", p.browserManaged),
-        t.ip_count > 0 ? tr(" · 另有 {0} 个 IP 主机", t.ip_count) : "",
-      )
-    : "";
-  const nextInfo = tr(
-    "下次 · {0}",
-    describeScan(p.options, "", p.browserManaged),
-  );
-  const scanInfo = running ? recordedInfo : nextInfo;
   const archive = useLogArchive(t?.id, p.archive, p.notify);
   const visible = archive.visible;
   const logList = useRef<HTMLDivElement>(null);
@@ -302,16 +319,6 @@ export default function AnalysisPanel(p: Props) {
   );
   const filter = (key: keyof RequestFilter, value: string) =>
     p.setFilter({ ...p.filter, page: 0, [key]: value });
-  function openTimeouts() {
-    p.setFilter({
-      host: "",
-      method: "",
-      type: "",
-      status: "timed_out",
-      page: 0,
-    });
-    p.setTab(1);
-  }
   const stageEvents = p.logs.filter((l) =>
     [
       "created",
@@ -342,6 +349,7 @@ export default function AnalysisPanel(p: Props) {
   }, [lastStep, p.tab, followingLive]);
   const pages = t?.pages ?? [];
   const visited = pages.filter(hasVisits);
+  const tabRow = useTabFit(t?.request_count, visited.length);
   return (
     <Paper
       component="section"
@@ -359,24 +367,7 @@ export default function AnalysisPanel(p: Props) {
       <Box className="analysis-heading panel-heading">
         <Box className="analysis-heading-main">
           <Typography variant="h6">{tr("实时抓取与分析")}</Typography>
-          <ScanStatus key={t?.id} task={t} />
-          <Button
-            id="analysis-help-toggle"
-            size="small"
-            className="analysis-help-toggle"
-            startIcon={<HelpOutlineRounded />}
-            aria-pressed={p.tab === 4}
-            aria-controls={p.tab === 4 ? "analysis-help" : undefined}
-            onClick={() => {
-              if (p.tab === 4) p.setTab(previousTab.current);
-              else {
-                previousTab.current = p.tab;
-                p.setTab(4);
-              }
-            }}
-          >
-            {tr("帮助")}
-          </Button>
+          <ScanStatus key={t?.id} task={t} browserManaged={p.browserManaged} />
         </Box>
         {notices.map(({ message, details, tone, showTimeouts }) => (
           <Box className="analysis-notice" role="status" key={message}>
@@ -385,7 +376,7 @@ export default function AnalysisPanel(p: Props) {
                 size="small"
                 color={tone}
                 aria-label={tr("{0}，查看超时请求", message)}
-                onClick={openTimeouts}
+                onClick={p.onTimeouts}
                 sx={{
                   py: 0.25,
                   px: 0.5,
@@ -414,21 +405,17 @@ export default function AnalysisPanel(p: Props) {
           </Box>
         ))}
       </Box>
-      <Box className="analysis-tab-row" sx={{ borderColor: "divider" }}>
+      <Box
+        ref={tabRow}
+        className="analysis-tab-row"
+        sx={{ borderColor: "divider" }}
+      >
         <Tabs
           selectionFollowsFocus
           aria-label={tr("采集分析视图")}
-          value={p.tab === 4 ? false : p.tab}
+          value={p.tab}
           onChange={(_, value) => p.setTab(value)}
-          variant="scrollable"
-          scrollButtons="auto"
-          allowScrollButtonsMobile
-          sx={{
-            px: 1,
-            "& .MuiTab-root": { px: 0.75, minWidth: 0 },
-            "& .MuiTab-icon": { mr: 0.5 },
-            "& .MuiTabs-scrollButtons": { width: 24 },
-          }}
+          sx={{ "& .MuiTab-icon": { mr: 0.5 } }}
         >
           <Tab
             id="analysis-tab-flow"
@@ -461,24 +448,6 @@ export default function AnalysisPanel(p: Props) {
             label={tr("运行日志")}
           />
         </Tabs>
-        {scanInfo && (
-          <OverflowTooltip
-            extra={!running && !!recordedInfo}
-            title={
-              !running && recordedInfo
-                ? `${nextInfo}\n${recordedInfo}`
-                : scanInfo
-            }
-          >
-            <Typography
-              className="analysis-scan-info"
-              variant="caption"
-              color="text.secondary"
-            >
-              {scanInfo}
-            </Typography>
-          </OverflowTooltip>
-        )}
       </Box>
       {p.tab === 0 && (
         <Box
@@ -863,38 +832,35 @@ export default function AnalysisPanel(p: Props) {
             >
               {tr("当前 {0} 条", filteredLogs.length.toLocaleString(locale()))}
             </Typography>
-            {!!visible?.total && (
-              <>
-                {visible.total > 2000 && (
-                  <>
-                    <Typography variant="caption">
-                      {tr(
-                        "保留 {0} 条",
-                        visible.total.toLocaleString(locale()),
-                      )}
-                    </Typography>
-                    <IconButton
-                      disabled={archive.busy || !archive.canBack}
-                      aria-label={tr("更早的日志")}
-                      onClick={() => {
-                        setCleared(0);
-                        archive.back();
-                      }}
-                    >
-                      <ChevronLeftRounded />
-                    </IconButton>
-                    <IconButton
-                      disabled={archive.busy || !archive.canForward}
-                      aria-label={tr("较新的日志")}
-                      onClick={() => {
-                        setCleared(0);
-                        archive.forward();
-                      }}
-                    >
-                      <ChevronRightRounded />
-                    </IconButton>
-                  </>
-                )}
+            {visible && visible.total > 2000 && (
+              <Box className="log-actions">
+                <Typography variant="caption">
+                  {tr("保留 {0} 条", visible.total.toLocaleString(locale()))}
+                </Typography>
+                <IconButton
+                  disabled={archive.busy || !archive.canBack}
+                  aria-label={tr("更早的日志")}
+                  onClick={() => {
+                    setCleared(0);
+                    archive.back();
+                  }}
+                >
+                  <ChevronLeftRounded />
+                </IconButton>
+                <IconButton
+                  disabled={archive.busy || !archive.canForward}
+                  aria-label={tr("较新的日志")}
+                  onClick={() => {
+                    setCleared(0);
+                    archive.forward();
+                  }}
+                >
+                  <ChevronRightRounded />
+                </IconButton>
+              </Box>
+            )}
+            <Box className="log-actions">
+              {!!visible?.total && (
                 <Tooltip title={tr("导出全部保留日志")}>
                   <span className="log-download">
                     <IconButton
@@ -906,40 +872,40 @@ export default function AnalysisPanel(p: Props) {
                     </IconButton>
                   </span>
                 </Tooltip>
-              </>
-            )}
-            {!!cleared && (
-              <Button size="small" onClick={() => setCleared(0)}>
-                {tr("恢复显示")}
-              </Button>
-            )}
-            <Tooltip title={tr("清空当前显示")}>
-              <IconButton
-                aria-label={tr("清空日志显示")}
-                onClick={() => setCleared(p.logs.at(-1)?.id || 0)}
-              >
-                <DeleteOutlineRounded />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title={tr("复制当前日志")}>
-              <IconButton
-                aria-label={tr("复制日志")}
-                onClick={() =>
-                  void copy(
-                    filteredLogs
-                      .map(
-                        (l) =>
-                          `${date(l.time)} [${l.level}] ${displayMessage(l.message)}`,
-                      )
-                      .join("\n"),
-                  )
-                    .then(() => p.notify(tr("日志已复制")))
-                    .catch((e) => p.notify(String(e)))
-                }
-              >
-                <ContentCopyRounded />
-              </IconButton>
-            </Tooltip>
+              )}
+              {!!cleared && (
+                <Button size="small" onClick={() => setCleared(0)}>
+                  {tr("恢复显示")}
+                </Button>
+              )}
+              <Tooltip title={tr("清空当前显示")}>
+                <IconButton
+                  aria-label={tr("清空日志显示")}
+                  onClick={() => setCleared(p.logs.at(-1)?.id || 0)}
+                >
+                  <DeleteOutlineRounded />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={tr("复制当前日志")}>
+                <IconButton
+                  aria-label={tr("复制日志")}
+                  onClick={() =>
+                    void copy(
+                      filteredLogs
+                        .map(
+                          (l) =>
+                            `${date(l.time)} [${l.level}] ${displayMessage(l.message)}`,
+                        )
+                        .join("\n"),
+                    )
+                      .then(() => p.notify(tr("日志已复制")))
+                      .catch((e) => p.notify(String(e)))
+                  }
+                >
+                  <ContentCopyRounded />
+                </IconButton>
+              </Tooltip>
+            </Box>
           </Stack>
           <Box
             className="scroll-region analysis-log-list"
@@ -994,12 +960,6 @@ export default function AnalysisPanel(p: Props) {
             )}
           </Box>
         </Box>
-      )}
-      {p.tab === 4 && (
-        <AnalysisHelp
-          timeouts={t?.summary?.timed_out ?? 0}
-          showTimeouts={openTimeouts}
-        />
       )}
       <Dialog
         aria-labelledby="request-detail-title"
@@ -1098,7 +1058,13 @@ const timeOffsets = [
   },
 ];
 
-function ScanStatus({ task: t }: { task?: ScanTask }) {
+function ScanStatus({
+  task: t,
+  browserManaged,
+}: {
+  task?: ScanTask;
+  browserManaged: boolean;
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const popper = useRef<Instance | null>(null);
@@ -1134,6 +1100,7 @@ function ScanStatus({ task: t }: { task?: ScanTask }) {
             else void popper.current?.update();
           });
     observer?.observe(anchor);
+    if (card.current) observer?.observe(card.current);
     const workspace = anchor.closest(".workspace");
     if (workspace) observer?.observe(workspace);
     document.addEventListener("pointerdown", dismiss, true);
@@ -1155,7 +1122,7 @@ function ScanStatus({ task: t }: { task?: ScanTask }) {
           component={t ? "button" : "div"}
           size="small"
           variant="outlined"
-          aria-description={t ? tr("查看采集时间") : undefined}
+          aria-description={t ? tr("查看采集时间和本次配置") : undefined}
           aria-controls={anchor ? "scan-times" : undefined}
           aria-expanded={t ? !!anchor : undefined}
           onClick={
@@ -1244,6 +1211,9 @@ function ScanStatus({ task: t }: { task?: ScanTask }) {
                     )}
                   </dd>
                 </dl>
+                <div className="scan-record" tabIndex={0}>
+                  {describeScan(t, browserManaged)}
+                </div>
               </Paper>
             </Fade>
           )}

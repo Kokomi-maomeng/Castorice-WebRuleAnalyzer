@@ -41,6 +41,65 @@ func TestObservedExportSkipsIncompleteNames(t *testing.T) {
 	}
 }
 
+func TestPlainDomainsAndRootSelection(t *testing.T) {
+	j := job()
+	j.Format, j.Policy, j.ListOnly = "domains", "bad,policy", true
+	records := domainRecords("Img.Example.ORG.", "api.example.org", "a.b.example.co.uk", "example.org", "ignored.example.net", "例子.example.com")
+	j.Domains = []string{"Img.Example.ORG.", "api.example.org", "a.b.example.co.uk", "example.org", "例子.example.com"}
+	out, err := Build(j, records, nil)
+	if err != nil || out.Content != "a.b.example.co.uk\napi.example.org\nexample.org\nimg.example.org\nxn--fsqu00a.example.com\n" ||
+		out.MIME != "text/plain" || out.Filename != "中文 规则.txt" || out.FinalRules != 5 || out.Attribution != "" {
+		t.Fatal(out, err)
+	}
+	j.RootDomainsOnly = true
+	out, err = Build(j, records, nil)
+	if err != nil || out.Content != "example.co.uk\nexample.com\nexample.org\n" || out.FinalRules != 3 ||
+		out.DuplicateOrCovered != 2 || len(out.Entries) != 5 || out.Entries[0].OutputDomain != "example.co.uk" {
+		t.Fatal(out, err)
+	}
+	j.Excluded = []string{"DOMAIN,img.example.org", "DOMAIN,example.org"}
+	out, err = Build(j, records, nil)
+	if err != nil || out.DuplicateOrCovered != 0 || out.FinalRules != 3 {
+		t.Fatal(out, err)
+	}
+	j.Excluded = append(j.Excluded, "DOMAIN,api.example.org")
+	out, err = Build(j, records, nil)
+	if err != nil || out.Content != "example.co.uk\nexample.com\n" {
+		t.Fatal(out, err)
+	}
+	j.Format, j.Policy, j.ListOnly = "clash", "MY-POLICY", false
+	out, err = Build(j, records, nil)
+	if err != nil || !strings.Contains(out.Content, "DOMAIN,a.b.example.co.uk,MY-POLICY") {
+		t.Fatal(out, err)
+	}
+}
+
+func TestPlainDomainsMergedSources(t *testing.T) {
+	j := job()
+	j.Mode, j.Format, j.UseSuffix = "merged", "domains", true
+	c := cat(model.RuleEntry{Type: model.Suffix, Value: "example.org"},
+		model.RuleEntry{Type: model.Domain, Value: "a.example.org"},
+		model.RuleEntry{Type: model.Keyword, Value: "example"},
+		model.RuleEntry{Type: model.Suffix, Value: "other.example.net"})
+	observed := domainRecords("a.example.org", "b.example.org")
+	out, err := Build(j, observed, []model.RuleCategory{c})
+	if err != nil || out.Content != "a.example.org\nb.example.org\nexample.org\nother.example.net\n" ||
+		out.FinalRules != 4 || out.AddedRules != 2 || out.DuplicateOrCovered != 1 || len(out.Warnings) != 1 ||
+		!strings.Contains(out.Attribution, "test / app") || len(out.Entries) != 5 {
+		t.Fatal(out, err)
+	}
+	j.RootDomainsOnly = true
+	out, err = Build(j, observed, []model.RuleCategory{c})
+	if err != nil || out.Content != "example.net\nexample.org\n" || out.AddedRules != 1 ||
+		out.DuplicateOrCovered != 3 || !strings.Contains(out.Attribution, "test / app") {
+		t.Fatal(out, err)
+	}
+	j.Mode = "observed"
+	if _, err = Build(j, domainRecords("co.uk"), nil); err == nil {
+		t.Fatal("public suffix alone must not become a registrable domain")
+	}
+}
+
 func TestMergeStopsBeforeOversizedPreview(t *testing.T) {
 	j := job()
 	j.Mode = "merged"

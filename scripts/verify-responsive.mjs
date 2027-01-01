@@ -155,7 +155,7 @@ export async function verifyEmptyWorkspace(page) {
   return layouts;
 }
 
-// A wrapped hint can move an entire column even when the outer cards line up.
+// Keep both pairs of settings aligned and their scope hints readable.
 export async function verifyDefaultsLayout(page, resize = true) {
   const original = page.viewportSize();
   const groups = page.locator('.software-settings-dialog .defaults-group');
@@ -174,8 +174,8 @@ export async function verifyDefaultsLayout(page, resize = true) {
         return {
           available,
           card: rect(group),
-          title: rect(group.querySelector('h3')),
-          hint: rect(group.querySelector('.MuiTypography-caption')),
+          hint: group.querySelector('.defaults-hint').innerText,
+          labels: [...group.querySelectorAll('label')].map(n => n.scrollWidth - n.clientWidth),
           fields: Array.from(group.querySelectorAll('.MuiFilledInput-root'), rect),
         };
       }));
@@ -185,24 +185,21 @@ export async function verifyDefaultsLayout(page, resize = true) {
         assert(Math.abs(left - right) < 1, [width || 'native', name, left, right].join(' '));
       for (const c of pair) {
         assert.equal(c.fields.length, 2);
-        equal(c.title.center, c.hint.center, 'heading and caption');
-        equal(c.fields[0].x, c.fields[1].x, 'left edge');
-        equal(c.fields[0].width, c.fields[1].width, 'field width');
-        assert(c.fields[1].y >= c.fields[0].y + c.fields[0].height);
-      }
-      equal(a.card.width, b.card.width, 'card width');
-      if (a.available <= 570) {
-        equal(a.card.x, b.card.x, 'stacked cards');
-        assert(a.card.y + a.card.height < b.card.y);
-      } else {
-        equal(a.card.y, b.card.y, 'card top');
-        equal(a.card.height, b.card.height, 'card height');
-        equal(a.title.center, b.title.center, 'title centers');
-        equal(a.hint.center, b.hint.center, 'caption centers');
-        for (const i of [0, 1]) {
-          equal(a.fields[i].y, b.fields[i].y, 'field top ' + i);
-          equal(a.fields[i].height, b.fields[i].height, 'field height ' + i);
+        assert(c.labels.every(px => px <= 1), 'Clipped label ' + JSON.stringify(c));
+        if (c.available < 480) {
+          equal(c.fields[0].x, c.fields[1].x, 'stacked fields');
+          assert(c.fields[1].y >= c.fields[0].y + c.fields[0].height);
+        } else {
+          equal(c.fields[0].y, c.fields[1].y, 'paired fields');
+          assert(c.fields[0].x + c.fields[0].width < c.fields[1].x);
         }
+      }
+      assert(a.card.y + a.card.height < b.card.y);
+      assert(a.hint.includes('Clash / Mihomo YAML') && b.hint.includes('0'));
+      for (const i of [0, 1]) {
+        equal(a.fields[i].x, b.fields[i].x, 'field left ' + i);
+        equal(a.fields[i].width, b.fields[i].width, 'field width ' + i);
+        equal(a.fields[i].height, b.fields[i].height, 'field height ' + i);
       }
     }
   } finally {
@@ -295,16 +292,14 @@ export async function verifySettings(page) {
   assert.deepEqual(await groups.evaluateAll(nodes => nodes.map(n =>
     [n.getAttribute('aria-label'), n.querySelectorAll('.settings-field').length]
   )), [['导出', 2], ['日志', 2]]);
-  for (const group of await groups.all()) {
-    const [heading, hint] = await Promise.all([group.locator('h3').boundingBox(), group.locator('header .MuiTypography-caption').boundingBox()]);
-    assert(hint.x > heading.x + heading.width && Math.abs(hint.y + hint.height / 2 - heading.y - heading.height / 2) < 2);
-    assert(!/[。.]$/.test(await group.locator('header').innerText()));
-  }
-  const [left, right] = await Promise.all([groups.first().boundingBox(), groups.last().boundingBox()]);
-  assert(left.x < right.x && Math.abs(left.y - right.y) < 1, 'Export and logs sit side by side');
-  for (const name of ['默认显示日志级别', '默认导出格式', '策略组名称']) {
-    await settings.getByLabel(name, {exact:true}).first().waitFor();
-  }
+  const format = settings.getByRole('combobox', { name:'默认导出格式' });
+  await format.click();
+  await page.getByRole('option', { name:'纯域名 TXT', exact:true }).click();
+  const policy = settings.getByRole('textbox', { name:'策略组名称', exact:true });
+  assert(await policy.isEditable());
+  assert.equal(await groups.first().locator('.defaults-hint').innerText(), '仅用于 Clash / Mihomo YAML');
+  await settings.getByRole('combobox', { name:'默认显示日志级别', exact:true }).waitFor();
+  assert.equal(await format.innerText(), '纯域名 TXT');
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 650 });
     await reachable(radio('岩灰蓝'));
@@ -511,7 +506,33 @@ export async function verifyRuleLibrary(page, output) {
   }
 }
 
+async function verifyWorkspaceLayout(page) {
+  const original = page.viewportSize();
+  for (const [width, height] of [[1080, 635], [1091, 642], [851, 664], [858, 664], [851, 420]]) {
+    await page.setViewportSize({width, height});
+    const layout = await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const bar = rect('.app-top'), form = rect('.scan-controls');
+      const left = rect('.domain-panel'), right = rect('.analysis-panel');
+      const tabs = [...document.querySelectorAll('.analysis-tab-row [role="tab"]')];
+      return {
+        gaps: [form.left, innerWidth - form.right, form.top - bar.bottom, left.top - form.bottom,
+          right.left - left.right, left.left, innerWidth - right.right],
+        oneRow: tabs.length === 4 && tabs.every(tab => Math.abs(tab.getBoundingClientRect().top -
+          tabs[0].getBoundingClientRect().top) < 1 && tab.scrollWidth <= tab.clientWidth + 1) &&
+          tabs[3].getBoundingClientRect().right <= right.right,
+        fullName: rect('.library-label').width > 0,
+      };
+    });
+    assert(layout.oneRow && layout.fullName && layout.gaps.every(n => Math.abs(n - 12) < 1),
+      'Stable workspace margins, labels and tabs: ' + JSON.stringify({width, height, layout}));
+  }
+  await page.setViewportSize(original);
+}
+
 export async function verifyResponsive(page, output) {
+  await verifyWorkspaceLayout(page);
   const layouts = [];
   const cases = [
     [1920, 1080, 0], [1280, 720, 0], [1024, 600, 0],
@@ -547,11 +568,31 @@ export async function verifyResponsive(page, output) {
       if (label.source === '运行日志') await reachable(close(page, '复制日志'));
       if (label.test('帮助')) {
         const help = page.getByRole('region', {name: '帮助'});
+        assert(await help.getByRole('radio').first().isChecked());
+        assert(await help.getByRole('radio', {name:'正常加载'}).isChecked());
+        const [sheet, bar] = await Promise.all([help.boundingBox(), page.locator('.app-top').boundingBox()]);
+        assert(Math.abs(sheet.y - bar.y - bar.height) < 1 && Math.abs(sheet.y + sheet.height - height) < 1 &&
+          Math.abs(sheet.width - width) < 1, 'Help covers only the workspace at ' + JSON.stringify({width, height, zoom, sheet, bar}));
         await help.getByRole('radio', {name:'主文档超时'}).check();
         await help.getByText('已访问 0 页', {exact:true}).waitFor();
         await help.getByRole('radio', {name:'正常加载'}).check();
         await help.getByText('已访问 1 页', {exact:true}).waitFor();
-        assert(await help.evaluate(n=>n.scrollWidth<=n.clientWidth+2), 'Help should fit inside the analysis pane');
+        assert(await help.locator('.help-scroll').evaluate(n=>n.scrollWidth<=n.clientWidth+2), 'Help fits the workspace');
+        if (width === 1280) {
+          const handle = await help.locator('.help-handle').boundingBox();
+          const pull = async distance => {
+            const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x, y + distance, { steps: 6 });
+            await page.mouse.up();
+          };
+          await pull(22);
+          assert(await help.isVisible(), 'A short drag should snap back');
+          await pull(150);
+        } else await tab.click();
+        await help.waitFor({state:'hidden'});
+        assert(await page.getByRole('tab', {name: '运行日志'}).getAttribute('aria-selected') === 'true');
       }
     }
     if (compact) await close(page, '域名').click();

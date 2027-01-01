@@ -9,6 +9,9 @@ interface Window {
   castoriceWindow?: {
     maximized: boolean;
     systemDark?: boolean;
+    openDirectory?: (
+      target: "data" | "exports",
+    ) => Promise<"opened" | "copied" | "unavailable">;
     command: (
       action: "ready" | "move" | "minimize" | "toggle-maximize" | "close",
     ) => void;

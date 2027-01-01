@@ -27,6 +27,7 @@ import PageFind from "../components/PageFind";
 import ScanControls from "../components/ScanControls";
 import DomainPanel from "../components/DomainPanel";
 import AnalysisPanel from "../components/AnalysisPanel";
+import AnalysisHelp from "../components/AnalysisHelp";
 import type {
   HistoryDeletion,
   RequestFilter,
@@ -106,6 +107,7 @@ export default function App() {
   );
   const [settingsPanels, setSettingsPanels] = useState<SettingsPanels>({});
   const [dialog, setDialog] = useState("");
+  const [helpOpen, setHelpOpen] = useState(false);
   const [findRequest, requestFind] = useState(0);
   const pendingHistory = useRef<ScanTask>(undefined);
   function openDialog(name: string) {
@@ -135,6 +137,12 @@ export default function App() {
   }
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<RequestFilter>(emptyFilter);
+  function openTimeouts() {
+    setHelpOpen(false);
+    setFilter({ ...emptyFilter, status: "timed_out" });
+    setTab(1);
+    setMobilePanel("analysis");
+  }
   const {
     task,
     setTask,
@@ -271,6 +279,7 @@ export default function App() {
     setTab(0);
   }
   function openTask(t: ScanTask) {
+    setHelpOpen(false);
     const host = taskAddress(t);
     setResetting(false);
     resetView();
@@ -392,10 +401,13 @@ export default function App() {
           onHistory={() => openDialog("history")}
           onNetwork={() => openDialog("network")}
           onSettings={() => openDialog("settings")}
+          helpOpen={helpOpen}
+          onHelp={() => setHelpOpen((open) => !open)}
         />
         <Box
           component="main"
           className="app-main scroll-region"
+          inert={helpOpen}
           tabIndex={0}
           aria-label={tr("扫描工作区")}
         >
@@ -523,7 +535,7 @@ export default function App() {
                   <AnalysisPanel
                     key={`analysis:${id}:${resetCount}`}
                     task={task}
-                    options={options}
+                    onTimeouts={openTimeouts}
                     browserManaged={browserManaged}
                     connection={connection}
                     syncingResults={syncingResults}
@@ -543,6 +555,12 @@ export default function App() {
             </>
           )}
         </Box>
+        <AnalysisHelp
+          open={helpOpen}
+          onClose={() => setHelpOpen(false)}
+          timeouts={task?.summary?.timed_out ?? 0}
+          showTimeouts={openTimeouts}
+        />
         <RuleUpdatesProvider>
           <Suspense
             fallback={
@@ -625,10 +643,19 @@ export default function App() {
           </Suspense>
         </RuleUpdatesProvider>
         <Snackbar
+          key={notice}
           open={!!notice}
+          anchorOrigin={
+            dialog === "settings"
+              ? { vertical: "top", horizontal: "center" }
+              : undefined
+          }
           autoHideDuration={4500}
           disableWindowBlurListener
-          onClose={() => notify("")}
+          onClose={(_, reason) => {
+            // Clicking another directory can replace the previous notice immediately.
+            if (dialog !== "settings" || reason !== "clickaway") notify("");
+          }}
           message={tipText(notice)}
           sx={{ pointerEvents: "none" }}
         />

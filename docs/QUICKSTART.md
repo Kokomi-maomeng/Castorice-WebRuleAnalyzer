@@ -4,9 +4,11 @@ On Windows x64, extract the full ZIP to a writable folder and start `Castorice-W
 
 1. Install Chrome, Edge or Chromium on the machine running the capture service. Open Settings to choose English and save. The app version appears at the bottom.
 2. Enter a site that you have permission to inspect. Confirm the starting address. Start with Quick. Deep follows links. Interactive opens a separate window on the service host.
-3. Inspect requests and domains. Review failed requests before relying on the result. Open the export preview, select a format and set the policy group name to match your client where applicable.
+3. Inspect requests and domains. Review failed requests before relying on the result. Open the export preview and choose a format. Click the selected **Clash / Mihomo YAML** option again to edit the policy group. **Domains TXT** writes one hostname per line. Click it again and select **Registrable domains only** to remove subdomains and merge duplicates.
 4. To add rules, download the desired library, select a category and review the merged entries. A checked source in the library filters the list. The export dialog has its own category selection.
 5. Save the content and source notes. Preview edits apply to that export. Temporary library drafts do not change installed rules.
+
+In the Windows and Linux desktop apps, open **Settings → Data and logs** to see the folders used by the current instance. Click a row to open its folder or use the copy button to copy the full path. If the file manager cannot start, the app tries to copy the path and shows a notification. When moving a portable installation, exit first and move the whole folder.
 
 ## Troubleshooting
 

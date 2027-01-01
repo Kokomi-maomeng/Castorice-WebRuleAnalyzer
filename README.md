@@ -1,12 +1,12 @@
-# Castorice-WebRuleAnalyzer v3.1
+# Castorice-WebRuleAnalyzer v3.2
 
 **[English quick start and troubleshooting](docs/QUICKSTART.md)** · Analyze browser traffic and export domain rules. The app uses English unless your system language is Chinese. Choose **Settings → Language → English → Save settings** to keep English across restarts.
 
-Web 分流规则分析器。输入网址，用独立 Chrome / Edge / Chromium 采集实际网络请求，查看域名、已访问页面与完整请求 URL，导出 Clash/Mihomo、Rule Provider 或 sing-box 规则。
+Web 分流规则分析器。输入网址，用独立 Chrome / Edge / Chromium 采集实际网络请求，查看域名、已访问页面与完整请求 URL，导出 Clash/Mihomo、Rule Provider、sing-box 规则或纯域名 TXT。
 
 ## 下载与运行
 
-Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRuleAnalyzer.exe`**，需要 Edge WebView2 Runtime 和 Chrome、Edge 或 Chromium。v3.1 提供 Windows x64、Linux x64、Docker x64、macOS Apple Silicon，各包附 SHA-256。 [发行验签](docs/RELEASE-WORKFLOW.md#发行来源核验) [最新发行版](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/releases/latest)
+Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRuleAnalyzer.exe`**，需要 Edge WebView2 Runtime 和 Chrome、Edge 或 Chromium。v3.2 提供 Windows x64、Linux x64、Docker x64、macOS Apple Silicon，各包附 SHA-256。 [发行验签](docs/RELEASE-WORKFLOW.md#发行来源核验) [最新发行版](https://github.com/Kokomi-maomeng/Castorice-WebRuleAnalyzer/releases/latest)
 
 换电脑时，先安装新电脑所需的浏览器和系统组件，退出旧程序，再把便携版的 `data/` 和 `exports/` 备份并复制到新解压的目录。可在全新目录直接开始使用。Windows、Linux、macOS 与 Docker 使用同一工作区。无可用图形会话时，自行交互置灰，快速与深度模式可继续使用。 [用户运行说明](docs/用户运行说明.md) · [导出接入说明](docs/EXPORT-INTEGRATION.md)
 
@@ -14,13 +14,15 @@ Windows 版使用便携 ZIP。**解压到可写目录后双击 `Castorice-WebRul
 
 - 首次启动默认为快速模式。切换模式会自动保存，重新打开时保留选择，网址和结果区仍为空。采集结束后，网址和模式都与当前结果相同时显示「重新采集」，否则显示「开始采集」。
 - 网址栏以主题色显示采集进度。查看其他历史时，点击栏内的「返回运行中的采集」可切回当前任务。
-- 点击「实时抓取与分析」标题旁的「帮助」，即可在原面板切换图片、样式表、主文档超时和正常加载示例，查看对应的请求结果和页面计数。示例随软件提供，无需联网或启动扫描。
+- 点击顶栏设置右侧的问号打开帮助。先看正常加载，再切换图片、样式表或主文档超时示例，对照网页和请求记录。下拉帮助页顶端的把手、再点问号或按 Esc 可收起。示例离线运行，采集和当前视图保持不变。
 - 按住 Ctrl 并向上滚动鼠标滚轮可放大，向下滚动可缩小。标题栏同步显示缩放百分比，控件展开时点击百分比或按 Ctrl+0 可恢复 100%。桌面工作区缩放时，标题栏保持原位。浏览器窗口过窄时，右侧工具收进下拉卡片。
-- 「运行记录」按行显示事件和时间。点击带箭头的扫描状态可展开或收起采集时间和完成时间。「当前页面」和「已访问页面」在采集期间显示浏览器已取得的标签图标。点击「已访问页面」中的任意一行可复制该行地址。
+- 「运行记录」按行显示事件和时间。点击带箭头的扫描状态可查看采集时间、完成时间和本次配置。「当前页面」和「已访问页面」在采集期间显示浏览器已取得的标签图标。点击「已访问页面」中的任意一行可复制该行地址。
 - 扫描历史打开后自动更新，支持检索、范围选择和单条删除。完成状态与时间在同一行，弹窗退出后打开选中的记录。
 - 观察域名支持搜索、排序和范围选择。域名栏全选按钮与 Ctrl+A（macOS 上为 ⌘A）均按当前筛选操作。文字输入和编辑框使用系统全选行为。
 - Ctrl+F（macOS 上为 ⌘F）或标题栏的放大镜可查找当前页面和弹窗中的文字。查找栏显示匹配数量，可在窗口内拖动。再次点击放大镜即可收起。
 - 导出范围与输出格式均可直接单选。条目可整行勾选，文件内容可按行分页或完整显示，也可点击页签旁的铅笔编辑后复制或保存。
+- 再次点击已选的「Clash / Mihomo YAML」可修改本次策略组。选择「纯域名 TXT」可导出每行一个域名的清单，再次点击可勾选「仅保留主域名」。
+- 在 Windows、Linux 桌面窗口的「数据与日志」中，点击目录行可打开当前数据或导出文件夹，点击右侧图标可复制路径。程序每次启动时都会重新确定这两个目录。
 - 「软件设置」第一项为「语言」，默认跟随系统。中文环境显示简体中文，其他环境显示英文。选择简体中文或 English 可预览，保存后重启仍生效。
 - 「扫描配置」「浏览器与会话」「主题风格」「数据与日志」可独立折叠。DNS 和代理放在三个模式上方，扫描数值直接在卡片中输入。导出和日志分组显示。主题风格可以预览三种显示模式和十种主题色。本次运行会记住各项的展开状态，重启后全部收起。标题栏中央是开源规则库，设置底栏显示版本、项目主页和 MIT 许可证。
 

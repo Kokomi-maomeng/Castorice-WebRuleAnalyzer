@@ -61,7 +61,7 @@ try {
  await label.hover();
  await page.mouse.down();
  await page.waitForTimeout(120);
- const pressed = await options.locator('.clash-options').evaluate(element => ({
+ const pressed = await options.locator('.format-check').evaluate(element => ({
   motion: matchMedia('(prefers-reduced-motion: no-preference)').matches,
   scaled: getComputedStyle(element).transform !== 'none',
   ripple: !!element.querySelector('.MuiTouchRipple-ripple'),
@@ -196,19 +196,22 @@ try {
  report.real.fullNumberedPreview = true;
  const formatControl = dialog.getByRole('radiogroup', { name: '输出格式', exact: true });
  const formatWidth = (await formatControl.boundingBox()).width;
- for (const [label, format] of [['Clash / Mihomo YAML','clash'],['Mihomo Rule Provider','provider'],['sing-box Source Rule Set v3','singbox']]) {
+ for (const [label, format] of [['Clash / Mihomo YAML','clash'],['Mihomo Rule Provider','provider'],['sing-box Source Rule Set v3','singbox'],['纯域名 TXT','domains']]) {
   await formatControl.getByRole('radio', { name: label, exact: true }).check(); await ready(format);
   assert(Math.abs((await formatControl.boundingBox()).width - formatWidth) < 1);
   assert(await formatControl.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
   const content = latest.content;
   if (format === 'singbox') assert.equal(JSON.parse(content).version, 3);
+  if (format === 'domains') assert.match(content,/^(?:[a-z0-9.-]+\n)+$/);
   const promise = page.waitForEvent('download'); await page.getByRole('button', { name: '下载文件', exact: true }).click(); const file = await promise;
   assert.equal(await fs.readFile(await file.path(), 'utf8'), content, 'download differs from complete response');
   await page.getByRole('button', { name: '校验并准备复制', exact: true }).click();
   await page.getByRole('button', { name: '复制已核对快照', exact: true }).click();
   assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g,'\n'), content.replace(/\r\n/g,'\n'));
  }
- report.real.completeDownloads = ['clash','provider','singbox'];
+ report.real.completeDownloads = ['clash','provider','singbox','domains'];
+ await clash.check();
+ await ready('clash');
  await page.screenshot({ path: path.join(output, 'file-preview.png') });
  await page.getByRole('tab', { name: '条目与来源', exact: true }).click();
  const available = await page.evaluate(async () => (await (await fetch('/api/rules/categories')).json()).data);

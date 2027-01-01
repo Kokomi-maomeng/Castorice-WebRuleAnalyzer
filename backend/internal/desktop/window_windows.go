@@ -191,8 +191,25 @@ func (f *windowsFrame) installBridge(origin string, paths portable.Paths) error 
 	}); err != nil {
 		return err
 	}
+	if err := f.view.Bind("__castoriceOpenDirectory", func(proof, target string) bool {
+		if proof != key || f.hwnd == 0 || f.closing {
+			return false
+		}
+		dir, ok := paths.Directory(target)
+		if !ok {
+			return false
+		}
+		name, err := windows.UTF16PtrFromString(dir)
+		if err != nil {
+			return false
+		}
+		return windows.ShellExecute(windows.Handle(f.hwnd), windows.StringToUTF16Ptr("open"), name, nil, nil, windows.SW_SHOWNORMAL) == nil
+	}); err != nil {
+		return err
+	}
 	f.systemTheme = windowsSystemTheme()
-	f.view.Init(windowBridge(origin, paths, "void window.__castoriceWindowCommand("+strconv.Quote(key)+", action);", f.systemTheme))
+	f.view.Init(windowBridge(origin, paths, "void window.__castoriceWindowCommand("+strconv.Quote(key)+", action);", f.systemTheme,
+		"return await window.__castoriceOpenDirectory("+strconv.Quote(key)+", target) ? 'opened' : 'unavailable';"))
 	return nil
 }
 

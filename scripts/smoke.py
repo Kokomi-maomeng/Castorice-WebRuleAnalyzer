@@ -106,13 +106,16 @@ assert any(d["hostname"] == "example.com" for d in domains)
 assert any(r["resource_type"] == "Document" and r.get("status_code") == 200 for r in requests["items"])
 args.output.mkdir(parents=True, exist_ok=True)
 exports = []
-for fmt in ("clash", "provider", "singbox"):
+for fmt in ("clash", "provider", "singbox", "domains"):
     result = request("/api/export", {"task_id": task["id"], "mode": "observed", "category_ids": [], "format": fmt, "policy": "dibao", "filename": "acceptance-" + fmt, "list_only": False, "use_suffix": False, "domains": [d["hostname"] for d in domains if d["kind"] == "domain"], "excluded": []})
     assert result["final_rules"] > 0
     if fmt == "singbox":
         assert json.loads(result["content"])["version"] == 3
     if fmt == "provider":
         assert ",dibao" not in result["content"]
+    if fmt == "domains":
+        assert result["filename"].endswith(".txt")
+        assert result["content"].splitlines() == sorted({d["hostname"] for d in domains if d["kind"] == "domain"})
     (args.output / result["filename"]).write_text(result["content"], encoding="utf-8")
     exports.append({"format": fmt, "rules": result["final_rules"]})
 assert any(s["id"] == task["id"] for s in request("/api/scans"))

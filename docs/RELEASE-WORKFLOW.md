@@ -38,7 +38,7 @@ node scripts/verify-local.mjs chrome msedge firefox webkit
 
 ## 4. 平台验收
 
-- Windows：使用发布 EXE 的测试副本，测试中文/空格路径、实际浏览器扫描、三种导出、设置/历史/规则持久化和重复实例。
+- Windows 使用发布 EXE 的测试副本，测试中文和空格路径、实际浏览器扫描、四种导出、目录打开与复制、设置及历史和规则持久化、重复实例。
 - 主窗口正常关闭、扫描中关闭、强制退出后恢复：检查所属进程归零、监听关闭、临时 Profile 清理，用户浏览器保持独立。
 - 自动关闭测试可用 `verify-desktop.ps1 -AutoClose`；显式测试环境才启用 WebView2 调试与本窗口 WM_CLOSE 钩子，普通启动没有这些测试接口。
 - Linux：在用户指定 Debian 的真实 GUI 会话测试采集、取消、超时、私网重定向与清理；SSH 无 GUI 测试不能代替可见交互。

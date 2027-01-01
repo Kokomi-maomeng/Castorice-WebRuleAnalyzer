@@ -17,6 +17,7 @@ export function validInteger(value: number, min: number, max: number) {
 export function IntegerCard({
   name,
   label,
+  hint,
   min,
   max,
   value,
@@ -25,6 +26,7 @@ export function IntegerCard({
 }: {
   name: string;
   label: string;
+  hint?: string;
   min: number;
   max: number;
   value: number;
@@ -32,11 +34,23 @@ export function IntegerCard({
   onChange: (value: number) => void;
 }) {
   const range = useId();
+  const hintId = useId();
   return (
     <TextField
       {...cardField}
       name={name}
-      label={label}
+      label={
+        hint ? (
+          <>
+            {label}
+            <span id={hintId} className="defaults-hint" aria-hidden="true">
+              {hint}
+            </span>
+          </>
+        ) : (
+          label
+        )
+      }
       type="text"
       autoComplete="off"
       value={Number.isFinite(value) ? value : ""}
@@ -53,7 +67,7 @@ export function IntegerCard({
         htmlInput: {
           inputMode: "numeric",
           pattern: "[0-9]*",
-          "aria-describedby": range,
+          "aria-describedby": hint ? range + " " + hintId : range,
         },
         input: {
           ...cardField.slotProps.input,

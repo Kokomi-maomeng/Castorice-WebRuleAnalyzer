@@ -97,7 +97,7 @@ try {
   Write-Host 'Native workspace stayed visible after startup'
   & (Join-Path $PSScriptRoot 'smoke.ps1') -BaseURL $runtime.url -OutputDirectory (Join-Path $caseDir 'exports/api-acceptance')
   if(-not $?){throw 'Packaged API acceptance failed'}
-  foreach($file in Get-ChildItem -LiteralPath (Join-Path $caseDir 'exports/api-acceptance') -File|Where-Object Extension -in @('.yaml','.json')){
+  foreach($file in Get-ChildItem -LiteralPath (Join-Path $caseDir 'exports/api-acceptance') -File|Where-Object Extension -in @('.yaml','.json','.txt')){
    if($file.Name -eq 'acceptance.json'){continue}
    $saved=Post-JSON '/api/desktop/export' @{filename=('中文桌面-'+$file.Name);content=[IO.File]::ReadAllText($file.FullName)}
    if(-not $saved.path.StartsWith((Join-Path $caseDir 'exports')+[IO.Path]::DirectorySeparatorChar)){throw 'Export escaped application folder'}
