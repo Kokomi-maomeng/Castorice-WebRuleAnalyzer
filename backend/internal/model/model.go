@@ -199,6 +199,7 @@ type ExportJob struct {
 	Policy           string            `json:"policy"`
 	Filename         string            `json:"filename"`
 	ListOnly         bool              `json:"list_only"`
+	RootDomainsOnly  bool              `json:"root_domains_only,omitempty"`
 	UseSuffix        bool              `json:"use_suffix"`
 	Domains          []string          `json:"domains"`
 	Excluded         []string          `json:"excluded"`
@@ -208,10 +209,11 @@ const MaxExportBytes = 16 << 20
 
 type PreviewEntry struct {
 	RuleEntry
-	Label     string `json:"label"`
-	CoveredBy string `json:"covered_by,omitempty"`
-	Risk      string `json:"risk,omitempty"`
-	Selected  bool   `json:"selected"`
+	Label        string `json:"label"`
+	CoveredBy    string `json:"covered_by,omitempty"`
+	OutputDomain string `json:"output_domain,omitempty"`
+	Risk         string `json:"risk,omitempty"`
+	Selected     bool   `json:"selected"`
 }
 
 type ExportResult struct {

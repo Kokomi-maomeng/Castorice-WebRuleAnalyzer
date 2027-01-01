@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/domain"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/exportname"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/model"
 	"github.com/castorice/Castorice-WebRuleAnalyzer/backend/internal/rules"
@@ -51,10 +52,15 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 	entries := []model.RuleEntry{}
 	observedKeys := map[string]bool{}
 	externalKeys := map[string]bool{}
+	plain := job.Format == "domains"
 	typ := model.Domain
+	// Keep the original selection keys across format changes. TXT never
+	// treats a parent name as covering any of its children.
 	if job.UseSuffix {
 		typ = model.Suffix
-		result.Warnings = append(result.Warnings, "已主动选择 DOMAIN-SUFFIX：这会包含观察 Hostname 的全部子域名，扩大匹配范围。")
+		if !plain {
+			result.Warnings = append(result.Warnings, "已主动选择 DOMAIN-SUFFIX：这会包含观察 Hostname 的全部子域名，扩大匹配范围。")
+		}
 	}
 	skipped := 0
 	for _, d := range observed {
@@ -118,13 +124,15 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 	}
 	selectedSuffix := map[string]string{}
 	for _, r := range unique {
-		if r.Type == model.Suffix && !excluded[r.Key()] {
+		if !plain && r.Type == model.Suffix && !excluded[r.Key()] {
 			selectedSuffix[r.Value] = r.Key()
 		}
 	}
 	// Prefer the broadest selected suffix as the covering representative. Keywords
 	// are not used to delete narrower rules: substring coverage is too ambiguous.
 	final := []model.RuleEntry{}
+	observedNames := map[string]bool{}
+	omitted := 0
 	for _, r := range unique {
 		entry := model.PreviewEntry{RuleEntry: r, Selected: !excluded[r.Key()], Label: "规则库补充"}
 		if err := ctx.Err(); err != nil {
@@ -135,7 +143,29 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 		}
 		if observedKeys[r.Key()] && externalKeys[r.Key()] {
 			entry.Label = "双方匹配"
-
+		}
+		if plain {
+			// Select source rows first, then merge names and attribution. Unchecking
+			// one host must not remove a sibling that maps to the same name.
+			name := outputDomain(r, job.RootDomainsOnly)
+			if name == "" {
+				omitted++
+				continue
+			}
+			if name != r.Value {
+				entry.OutputDomain = name
+			}
+			result.Entries = append(result.Entries, entry)
+			if entry.Selected {
+				if observedKeys[r.Key()] {
+					observedNames[name] = true
+					if externalKeys[r.Key()] {
+						result.DuplicateOrCovered++
+					}
+				}
+				final = append(final, model.RuleEntry{Type: model.Domain, Value: name, Origins: r.Origins})
+			}
+			continue
 		}
 		if r.Type == model.Keyword {
 			entry.Risk = "关键词规则可能误匹配不相关域名"
@@ -167,6 +197,22 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 			}
 		}
 		result.Entries = append(result.Entries, entry)
+	}
+	if plain {
+		if omitted > 0 {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("纯域名 TXT 已跳过 %d 条关键词或无法提取主域名的规则。", omitted))
+		}
+		before := len(final)
+		final = rules.Unique(final)
+		result.DuplicateOrCovered += before - len(final)
+		for _, r := range final {
+			if !observedNames[r.Value] {
+				result.AddedRules++
+			}
+		}
+		if len(final) == 0 {
+			return result, errors.New("没有可输出的域名，请检查勾选项、规则分类或主域名选项")
+		}
 	}
 	if len(final) == 0 {
 		return result, errors.New("没有可导出的已选域名规则。请选择完整域名或已加载的规则分类")
@@ -237,7 +283,32 @@ func BuildContext(ctx context.Context, job model.ExportJob, observed []model.Dom
 
 var ErrExportTooLarge = errors.New("规则或预览超过大小上限，请减少所选分类或域名后重试")
 
+func outputDomain(r model.RuleEntry, rootsOnly bool) string {
+	if r.Type != model.Domain && r.Type != model.Suffix {
+		return ""
+	}
+	if rootsOnly {
+		return domain.Registrable(r.Value)
+	}
+	return r.Value
+}
+
 func Serialize(entries []model.RuleEntry, job model.ExportJob) (string, string, string, error) {
+	if job.Format == "domains" {
+		var text strings.Builder
+		for _, r := range entries {
+			if r.Type != model.Domain {
+				return "", "", "", errors.New("纯域名 TXT 只能包含域名")
+			}
+			normal, err := rules.Normalize(r)
+			if err != nil {
+				return "", "", "", err
+			}
+			text.WriteString(normal.Value)
+			text.WriteByte('\n')
+		}
+		return text.String(), "text/plain", ".txt", nil
+	}
 	for _, r := range entries {
 		if _, err := rules.Normalize(r); err != nil {
 			return "", "", "", err

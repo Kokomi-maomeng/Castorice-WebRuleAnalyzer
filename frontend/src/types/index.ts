@@ -153,7 +153,7 @@ export interface RuleCategory {
   rule_count: number;
   warnings: string[];
 }
-export type ExportFormat = "clash" | "provider" | "singbox";
+export type ExportFormat = "clash" | "provider" | "singbox" | "domains";
 export interface RuleOrigin {
   source: string;
   source_category: string;
@@ -167,6 +167,7 @@ export interface PreviewEntry {
   origins: RuleOrigin[];
   label: string;
   covered_by?: string;
+  output_domain?: string;
   risk?: string;
   selected: boolean;
 }
@@ -180,6 +181,7 @@ export interface ExportJob {
   policy: string;
   filename: string;
   list_only: boolean;
+  root_domains_only?: boolean;
   use_suffix: boolean;
   domains: string[];
   excluded: string[];

@@ -104,7 +104,9 @@ const scopes: { value: ExportJob["mode"]; label: string }[] = [
 ];
 const formats = (Object.keys(exportFormats) as ExportFormat[]).map((value) => ({
   value,
-  label: exportFormats[value],
+  get label() {
+    return exportFormats[value];
+  },
 }));
 const ruleSourcesPath = "/rules/sources?compact=true";
 
@@ -188,6 +190,8 @@ export default function ExportDialog(p: Props) {
   const [policy, setPolicy] = useState(p.settings.policy);
   const [filename, setFilename] = useState(defaultFilename);
   const [listOnly, setListOnly] = useState(false);
+  const [rootsOnly, setRootsOnly] = useState(false);
+  const plain = format === "domains";
   const [menu, setMenu] = useState<ExportMenu>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   function toggleMenu(kind: ExportMenu["kind"], anchor: HTMLElement) {
@@ -202,6 +206,7 @@ export default function ExportDialog(p: Props) {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<{
     result: ExportResult;
+    format: ExportFormat;
     scope: string;
     key: string;
   }>();
@@ -327,9 +332,11 @@ export default function ExportDialog(p: Props) {
       category_ids: previewMode === "merged" ? categoryIDs : [],
       category_versions: JSON.parse(categorySnapshot) as Record<string, string>,
       format,
-      policy,
+      policy: format === "clash" ? policy : "",
       filename: filenameForExport,
       list_only: format === "clash" && listOnly,
+      root_domains_only: format === "domains" && rootsOnly,
+      // Preserve the original row keys when changing format. TXT ignores coverage.
       use_suffix: suffix,
       domains: JSON.parse(domainSnapshot) as string[],
       excluded: [...excluded],
@@ -345,6 +352,7 @@ export default function ExportDialog(p: Props) {
       policy,
       filenameForExport,
       listOnly,
+      rootsOnly,
       suffix,
       excluded,
     ],
@@ -368,6 +376,8 @@ export default function ExportDialog(p: Props) {
         job.category_ids,
         job.category_versions,
         job.use_suffix,
+        job.format === "domains",
+        job.root_domains_only,
         job.domains,
       ]),
     [job],
@@ -404,7 +414,8 @@ export default function ExportDialog(p: Props) {
           signal: controller.signal,
         })
           .then((result) => {
-            if (!controller.signal.aborted) setPreview({ result, scope, key });
+            if (!controller.signal.aborted)
+              setPreview({ result, scope, key, format: job.format });
           })
           .catch((e) => {
             if (!controller.signal.aborted) {
@@ -565,7 +576,10 @@ export default function ExportDialog(p: Props) {
     isSelected: (key) => !excluded.has(key),
     onSelect: setEntriesSelected,
   });
-  const content = emptySelection ? "" : (draft ?? result?.content ?? "");
+  const content =
+    emptySelection || preview?.format !== format || (plain && !currentScope)
+      ? ""
+      : (draft ?? result?.content ?? "");
   const lines = useMemo(
     () =>
       tab === 1 && !editing && !manualCopy && content
@@ -758,33 +772,30 @@ export default function ExportDialog(p: Props) {
             <Box className="export-format">
               <SegmentedControl
                 label={tr("输出格式")}
-                options={formats.map((option) =>
-                  option.value === "clash"
-                    ? {
-                        ...option,
-                        disclosure: {
-                          controls: "clash-options",
-                          expanded: menu?.kind === "clash",
-                          toggle: (anchor: HTMLInputElement) =>
-                            toggleMenu("clash", anchor),
-                        },
-                      }
-                    : option,
-                )}
+                options={formats.map((option) => {
+                  const kind = option.value;
+                  if (kind !== "clash" && kind !== "domains") return option;
+                  return {
+                    ...option,
+                    disclosure: {
+                      controls: kind + "-options",
+                      expanded: menu?.kind === kind,
+                      toggle: (anchor: HTMLInputElement) =>
+                        toggleMenu(kind, anchor),
+                    },
+                  };
+                })}
                 value={format}
                 onChange={(next) => {
                   closeMenu();
+                  if (next === "domains" && stateFilter === "covered") {
+                    setStateFilter("all");
+                    setPage(0);
+                  }
                   setFormat(next);
                 }}
               />
             </Box>
-            <TextField
-              className="export-policy"
-              label={tr("策略组名称")}
-              value={policy}
-              onChange={(e) => setPolicy(e.target.value)}
-              disabled={format !== "clash"}
-            />
           </Box>
           {mode === "merged" && (
             <Box className="export-library">
@@ -1009,48 +1020,60 @@ export default function ExportDialog(p: Props) {
             )}
           </Box>
           <Stack direction="row" className="export-summary">
-            <Stack direction="row" sx={{ alignItems: "center" }}>
-              <FormControlLabel
-                className="suffix-option"
-                sx={{
-                  borderColor: suffix ? "primary.main" : "divider",
-                  bgcolor: suffix ? "action.selected" : "transparent",
-                  color: suffix ? "primary.main" : "text.primary",
-                  "&:hover": { bgcolor: "action.hover" },
-                }}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={suffix}
-                    onChange={(_, checked) => {
-                      p.onPreferencesChange({
-                        ...p.preferences,
-                        suffix: checked,
-                      });
-                      setExcluded(new Set());
-                      setPage(0);
-                    }}
-                  />
-                }
-                label={
-                  <Typography variant="body2">
-                    {tr("域名范围使用 DOMAIN-SUFFIX")}
-                  </Typography>
-                }
-              />
-              <ContextHelp
-                label={tr("查看 DOMAIN-SUFFIX 提示")}
-                className="export-hint"
-                warning={suffix}
+            {plain ? (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                className="domain-output-summary"
               >
-                {suffix ? tr(suffixWarning) + " " + suffixHelp() : suffixHelp()}
-              </ContextHelp>
-            </Stack>
+                {rootsOnly ? tr("仅保留主域名") : tr("每行一个完整域名")}
+              </Typography>
+            ) : (
+              <Stack direction="row" sx={{ alignItems: "center" }}>
+                <FormControlLabel
+                  className="suffix-option"
+                  sx={{
+                    borderColor: suffix ? "primary.main" : "divider",
+                    bgcolor: suffix ? "action.selected" : "transparent",
+                    color: suffix ? "primary.main" : "text.primary",
+                    "&:hover": { bgcolor: "action.hover" },
+                  }}
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={suffix}
+                      onChange={(_, checked) => {
+                        p.onPreferencesChange({
+                          ...p.preferences,
+                          suffix: checked,
+                        });
+                        setExcluded(new Set());
+                        setPage(0);
+                      }}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2">
+                      {tr("域名范围使用 DOMAIN-SUFFIX")}
+                    </Typography>
+                  }
+                />
+                <ContextHelp
+                  label={tr("查看 DOMAIN-SUFFIX 提示")}
+                  className="export-hint"
+                  warning={suffix}
+                >
+                  {suffix
+                    ? tr(suffixWarning) + " " + suffixHelp()
+                    : suffixHelp()}
+                </ContextHelp>
+              </Stack>
+            )}
             {result && !error && (
               <Stack direction="row" className="preview-counts">
                 <Chip
                   label={tr(
-                    "重复或覆盖（去重）{0} 条",
+                    plain ? "已合并 {0} 条" : "重复或覆盖（去重）{0} 条",
                     emptySelection ? 0 : result.duplicate_or_covered,
                   )}
                 />
@@ -1122,7 +1145,7 @@ export default function ExportDialog(p: Props) {
               >
                 <MenuItem value="all">{tr("全部条目")}</MenuItem>
                 <MenuItem value="observed">{tr("本次抓取")}</MenuItem>
-                <MenuItem value="covered">{tr("被覆盖")}</MenuItem>
+                {!plain && <MenuItem value="covered">{tr("被覆盖")}</MenuItem>}
                 {mode === "merged" && (
                   <MenuItem value="library">{tr("规则库补充")}</MenuItem>
                 )}
@@ -1176,14 +1199,17 @@ export default function ExportDialog(p: Props) {
                       />
                     </TableCell>
                     <TableCell sx={{ width: "46%" }}>
-                      {tr("类型 / 域名")}
+                      {plain ? tr("域名") : tr("类型 / 域名")}
                     </TableCell>
-                    <TableCell>{tr("来源与覆盖关系")}</TableCell>
+                    <TableCell>
+                      {plain ? tr("条目来源") : tr("来源与覆盖关系")}
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {pageEntries.map((entry) => {
                     const key = entryKey(entry);
+                    const display = plain ? entry.rule_value : key;
                     return (
                       <TableRow
                         key={key}
@@ -1211,7 +1237,7 @@ export default function ExportDialog(p: Props) {
                             disabled={!currentScope}
                             checked={!excluded.has(key)}
                             slotProps={{
-                              input: { "aria-label": tr("导出 {0}", key) },
+                              input: { "aria-label": tr("导出 {0}", display) },
                             }}
                           />
                         </TableCell>
@@ -1221,7 +1247,13 @@ export default function ExportDialog(p: Props) {
                             tabIndex={-1}
                             disabled={!currentScope}
                           >
-                            <code>{key}</code>
+                            <code>{display}</code>
+                            {plain && rootsOnly && entry.output_domain && (
+                              <code className="output-domain">
+                                {" "}
+                                → {entry.output_domain}
+                              </code>
+                            )}
                           </ButtonBase>
                           {entry.risk && (
                             <Typography
@@ -1258,7 +1290,7 @@ export default function ExportDialog(p: Props) {
                               .join(tr("；"))}
                           </Typography>
                           <Collapse
-                            in={!!entry.covered_by && !emptySelection}
+                            in={!plain && !!entry.covered_by && !emptySelection}
                             mountOnEnter
                             unmountOnExit
                           >
@@ -1455,27 +1487,55 @@ export default function ExportDialog(p: Props) {
       </DialogActions>
       {menu && (
         <ExportPopover key={menu.kind} menu={menu} onClose={closeMenu}>
-          {menu.kind === "clash" ? (
-            <ButtonBase
-              component="label"
-              role="presentation"
-              tabIndex={-1}
-              className="clash-options"
-              sx={{
-                "&:hover": { bgcolor: "action.hover" },
-                "&:active": { bgcolor: "action.selected" },
-              }}
-            >
-              <Checkbox
-                size="small"
-                disableRipple
-                checked={listOnly}
-                onChange={(_, checked) => setListOnly(checked)}
-              />
-              <Typography component="span" variant="body2">
-                {tr("只输出规则列表（不含 rules:）")}
-              </Typography>
-            </ButtonBase>
+          {menu.kind !== "library" ? (
+            <div className="export-format-options">
+              {menu.kind === "clash" && (
+                <TextField
+                  size="small"
+                  fullWidth
+                  label={tr("策略组名称")}
+                  value={policy}
+                  onChange={(e) => setPolicy(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      menu.anchor.focus({ preventScroll: true });
+                      closeMenu();
+                    }
+                  }}
+                />
+              )}
+              <ButtonBase
+                component="label"
+                role="presentation"
+                tabIndex={-1}
+                className="format-check"
+                sx={{
+                  "&:hover": { bgcolor: "action.hover" },
+                  "&:active": { bgcolor: "action.selected" },
+                }}
+              >
+                <Checkbox
+                  size="small"
+                  disableRipple
+                  checked={menu.kind === "clash" ? listOnly : rootsOnly}
+                  onChange={(_, checked) => {
+                    if (menu.kind === "clash") setListOnly(checked);
+                    else setRootsOnly(checked);
+                  }}
+                />
+                <Typography component="span" variant="body2">
+                  {menu.kind === "clash"
+                    ? tr("只输出规则列表（不含 rules:）")
+                    : tr("仅保留主域名")}
+                </Typography>
+              </ButtonBase>
+              {menu.kind === "domains" && (
+                <Typography variant="caption" color="text.secondary">
+                  {tr("去掉子域名，按可注册域名合并去重")}
+                  <code>api.example.com → example.com</code>
+                </Typography>
+              )}
+            </div>
           ) : (
             <RuleDownloads
               sources={sources}

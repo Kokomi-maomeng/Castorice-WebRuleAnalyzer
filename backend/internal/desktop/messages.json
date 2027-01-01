@@ -49,7 +49,7 @@
   "应用数据目录不能使用指向其他位置的链接": "The app data folder cannot be a link to another location",
   "软件目录不可写: %w": "The app folder is read-only. %w",
   "导出文件名不合法": "Invalid export file name",
-  "只允许 YAML、JSON 或来源说明 TXT": "Only YAML, JSON and source report TXT files are allowed",
+  "只允许 YAML、JSON 或 TXT 文件": "Only YAML, JSON and TXT files are allowed",
   "导出内容超过 16 MiB": "The export exceeds 16 MiB",
   "同名文件过多，请更换文件名": "Too many files with this name. Choose another name",
   "临时目录路径校验失败": "Temporary folder path check failed",

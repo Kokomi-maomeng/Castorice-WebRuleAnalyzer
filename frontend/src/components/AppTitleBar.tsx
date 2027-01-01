@@ -15,6 +15,7 @@ import {
   CropSquareRounded,
   AddRounded,
   HistoryRounded,
+  HelpOutlineRounded,
   HubRounded,
   MenuBookRounded,
   MinimizeRounded,
@@ -39,6 +40,8 @@ export default function AppTitleBar({
   onHistory,
   onNetwork,
   onSettings,
+  helpOpen,
+  onHelp,
 }: {
   zoom: number;
   minZoom: number;
@@ -52,6 +55,8 @@ export default function AppTitleBar({
   onHistory: () => void;
   onNetwork: () => void;
   onSettings: () => void;
+  helpOpen: boolean;
+  onHelp: () => void;
 }) {
   const desktop = window.castoriceWindow;
   const [maximized, setMaximized] = useState(() => desktop?.maximized || false);
@@ -154,6 +159,7 @@ export default function AppTitleBar({
         disableGutters
         className={desktop ? "app-titlebar desktop-titlebar" : "app-titlebar"}
         data-maximized={maximized}
+        data-zoom-open={zoomOpen}
         data-window-drag={desktop ? "" : undefined}
         onPointerDown={(event) => {
           if ((event.target as Element).closest("button")) return;
@@ -311,16 +317,32 @@ export default function AppTitleBar({
                     <NetworkCheckRounded />
                   </IconButton>
                 </Tooltip>
-                <Tooltip title={tr("软件设置")}>
-                  <IconButton
-                    aria-label={tr("软件设置")}
-                    onClick={() => activate(onSettings)}
-                  >
-                    <SettingsRounded />
-                  </IconButton>
-                </Tooltip>
               </Box>
             </Box>
+          </Box>
+          <Box className="titlebar-tools titlebar-pinned">
+            <Tooltip title={tr("软件设置")}>
+              <IconButton
+                aria-label={tr("软件设置")}
+                onClick={() => activate(onSettings)}
+              >
+                <SettingsRounded />
+              </IconButton>
+            </Tooltip>
+            <Tooltip
+              describeChild
+              title={helpOpen ? tr("收起帮助") : tr("帮助")}
+            >
+              <IconButton
+                id="help-toggle"
+                aria-label={tr("帮助")}
+                aria-expanded={helpOpen}
+                aria-controls={helpOpen ? "analysis-help" : undefined}
+                onClick={() => activate(onHelp)}
+              >
+                <HelpOutlineRounded />
+              </IconButton>
+            </Tooltip>
           </Box>
           {desktop && (
             <Box className="window-buttons" sx={{ borderColor: "divider" }}>

@@ -25,6 +25,23 @@ import (
 //go:embed window_linux.py
 var windowProgram string
 
+// The GTK message handler has no direct return value. Resolve only the response
+// for this click and remove its listener if the desktop stops responding.
+const linuxOpenDirectory = `
+	return new Promise(resolve => {
+		const id = crypto.randomUUID();
+		const eventName = 'castorice-directory-' + id;
+		const done = event => {
+			clearTimeout(timer);
+			window.removeEventListener(eventName, done);
+			resolve(event?.detail || 'unavailable');
+		};
+		const timer = setTimeout(done, 2500);
+		window.addEventListener(eventName, done);
+		window.webkit.messageHandlers.castoriceWindow.postMessage('open-directory:' + target + ':' + id);
+	});
+`
+
 func Alert(message string) { fmt.Fprintln(os.Stderr, message) }
 
 func Supervisor() error {
@@ -68,7 +85,8 @@ func Supervisor() error {
 	command.WaitDelay = 5 * time.Second
 	input, _ := json.Marshal(map[string]any{
 		"url":                 service.URL,
-		"init":                windowBridge(service.URL, paths, "window.webkit.messageHandlers.castoriceWindow.postMessage(action);", "undefined"),
+		"init":                windowBridge(service.URL, paths, "window.webkit.messageHandlers.castoriceWindow.postMessage(action);", "undefined", linuxOpenDirectory),
+		"directories":         map[string]string{"data": paths.Data, "exports": paths.Exports},
 		"state_path":          filepath.Join(paths.Data, "window.json"),
 		"size":                [2]int{windowWidth, windowHeight},
 		"minimum_size":        [2]int{minWindowWidth, minWindowHeight},

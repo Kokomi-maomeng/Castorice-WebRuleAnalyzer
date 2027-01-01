@@ -20,7 +20,9 @@ flowchart LR
   Merge --> Export[Clash / classical / sing-box]
 ```
 
-`model` 定义 ScanTask、NetworkRequest、DomainRecord、RuleEntry、RuleOrigin、ExportJob。采集器不拼接客户端规则。只有 `exporter` 根据统一类型生成 YAML/JSON；前端不解析上游规则或计算合并。
+`model` 定义 ScanTask、NetworkRequest、DomainRecord、RuleEntry、RuleOrigin、ExportJob。采集器不拼接客户端规则。`exporter` 根据统一类型生成 YAML、JSON 或纯域名 TXT，前端不解析上游规则或计算合并。
+
+导出请求中的 `format` 可设为 `clash`、`provider`、`singbox` 或 `domains`。只有 `clash` 使用 `policy` 和 `list_only`。选用 `domains` 时，先按原始条目的键应用勾选，跳过关键词，再按域名去重并排序。`root_domains_only: true` 仅对该格式生效，按公共后缀表提取可注册域名，无法提取时跳过并提示。输出为 UTF-8 文本，每行一个名称，以 LF 结尾。来源说明单独提供。
 
 ## 采集与生命周期
 

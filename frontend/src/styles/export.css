@@ -14,6 +14,21 @@
 .export-title > .MuiIconButton-root {
   flex: none;
 }
+@container application (max-width: 355px) {
+  .export-dialog .export-title {
+    padding-inline: 8px 5px;
+    gap: 0;
+  }
+  .export-dialog .export-title .MuiButton-root {
+    padding-inline: 3px;
+  }
+  #export-dialog-title {
+    white-space: normal;
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+}
 @container application (max-width: 410px) {
   .export-title .export-toggle-label {
     display: none;
@@ -106,7 +121,7 @@
   outline-offset: 1px;
 }
 .export-dialog .suffix-option .MuiCheckbox-root,
-.export-dialog .clash-options .MuiCheckbox-root {
+.export-dialog .format-check .MuiCheckbox-root {
   padding: 4px;
 }
 /* Popper measures the trigger in viewport pixels. Scale the card contents once. */
@@ -146,9 +161,38 @@
   );
   overscroll-behavior: contain;
 }
-.export-dialog .clash-options {
+.export-dialog .export-format-options {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(264px, calc(var(--app-viewport-width) - 40px));
+  padding: 4px;
+}
+#clash-options .export-format-options {
+  padding-top: 10px;
+}
+.export-format-options > .MuiTypography-caption {
+  padding: 0 6px 4px;
+  line-height: 1.5;
+}
+.export-format-options code {
+  display: block;
+  color: var(--app-primary);
+  margin-top: 4px;
+  font-family: var(--font-code);
+}
+.export-summary .domain-output-summary {
+  margin-inline-end: 6px;
+}
+.preview-entry .output-domain {
+  color: var(--app-primary);
+}
+.export-dialog .format-check {
   display: flex;
-  gap: 2px;
+  justify-content: flex-start;
+  text-align: start;
+  gap: 4px;
+  min-height: 34px;
   margin: 0;
   padding-inline-end: 6px;
   border-radius: 8px;
@@ -157,11 +201,11 @@
     background-color var(--motion-quick) var(--motion-ease);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .export-dialog .clash-options:active {
+  .export-dialog .format-check:active {
     transform: scale(0.975);
   }
 }
-.export-dialog .clash-options:focus-within {
+.export-dialog .format-check:has(input:focus-visible) {
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }

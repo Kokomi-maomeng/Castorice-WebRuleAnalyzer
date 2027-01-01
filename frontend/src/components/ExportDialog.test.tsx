@@ -150,7 +150,11 @@ describe("导出预览", () => {
       mockAPI.mock.calls.filter(([path]) => path === "/export").at(-1)?.[2];
     await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
     expect(listOnly()).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "策略组名称" })).toBeNull();
     fireEvent.click(clash);
+    expect(screen.getByRole("textbox", { name: "策略组名称" })).toHaveValue(
+      defaultSettings.policy,
+    );
     const label = screen.getByText(/只输出规则列表/);
     fireEvent.click(label);
     expect(listOnly()).toBeChecked();
@@ -177,6 +181,70 @@ describe("导出预览", () => {
     expect(listOnly()).toBeChecked();
     fireEvent.click(clash);
     await waitFor(() => expect(listOnly()).toBeNull());
+  });
+  it("纯域名选项仅影响 TXT，预览和保存使用勾选后的内容", async () => {
+    mockAPI.mockImplementation(
+      async (path: string, _method: string, job?: ExportJob) => {
+        if (path !== "/export") return [];
+        if (job?.format !== "domains") return output;
+        return {
+          ...output,
+          content: job.root_domains_only ? "example.com\n" : "a.example.com\n",
+          filename: "rules.txt",
+          mime: "text/plain",
+          entries: [
+            {
+              ...output.entries[0],
+              rule_value: "a.example.com",
+              output_domain: job.root_domains_only ? "example.com" : undefined,
+            },
+          ],
+        };
+      },
+    );
+    show("observed");
+    const option = screen.getByRole("radio", { name: "纯域名 TXT" });
+    const clash = screen.getByRole("radio", { name: "Clash / Mihomo YAML" });
+    fireEvent.click(clash);
+    fireEvent.change(screen.getByLabelText("策略组名称"), {
+      target: { value: "HOME" },
+    });
+    fireEvent.click(option);
+    await screen.findByRole("checkbox", { name: "导出 a.example.com" });
+    expect(screen.queryByLabelText("策略组名称")).toBeNull();
+    expect(
+      screen.queryByRole("checkbox", { name: /DOMAIN-SUFFIX/ }),
+    ).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "仅保留主域名" })).toBeNull();
+    fireEvent.click(option);
+    const roots = screen.getByRole("checkbox", { name: "仅保留主域名" });
+    expect(roots).not.toBeChecked();
+    fireEvent.click(roots);
+    await screen.findByText("→ example.com");
+    fireEvent.keyDown(roots, { key: "Escape" });
+    expect(option).toHaveFocus();
+    fireEvent.click(screen.getByRole("tab", { name: "文件内容" }));
+    expect(document.querySelector(".preview-file-text")?.textContent).toBe(
+      "example.com",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下载文件" }));
+    expect(mockDownload).toHaveBeenCalledWith(
+      "example.com\n",
+      "rules.txt",
+      "text/plain",
+    );
+    fireEvent.click(clash);
+    fireEvent.click(clash);
+    expect(screen.getByLabelText("策略组名称")).toHaveValue("HOME");
+    await waitFor(() =>
+      expect(
+        mockAPI.mock.calls.filter(([path]) => path === "/export").at(-1)?.[2],
+      ).toMatchObject({
+        format: "clash",
+        policy: "HOME",
+        root_domains_only: false,
+      }),
+    );
   });
   it("所有条目已选时禁用恢复全选，取消后可恢复", async () => {
     show("observed");
@@ -222,12 +290,13 @@ describe("导出预览", () => {
     show("observed");
     await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
     const save = screen.getByRole("button", { name: "下载文件" });
-    const policy = screen.getByRole("textbox", { name: "策略组名称" });
     expect(screen.queryByRole("button", { name: "查看策略组说明" })).toBeNull();
     chooseMerged();
     expect(save).toBeDisabled();
     expect(screen.queryByRole("progressbar")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "抓取结果" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Clash / Mihomo YAML" }));
+    const policy = screen.getByRole("textbox", { name: "策略组名称" });
     fireEvent.change(policy, { target: { value: "Team" } });
     fireEvent.change(policy, { target: { value: "Team 2" } });
     expect(save).toBeDisabled();
@@ -1116,6 +1185,7 @@ describe("导出预览", () => {
       />,
     );
     await screen.findByRole("checkbox", { name: "导出 DOMAIN,example.com" });
+    fireEvent.click(screen.getByRole("radio", { name: "Clash / Mihomo YAML" }));
     fireEvent.change(screen.getByLabelText("策略组名称"), {
       target: { value: "old" },
     });

@@ -25,11 +25,12 @@ if(-not ($domains | Where-Object { $_.hostname -eq 'example.com' -and $_.kind -e
 if(-not ($requests.items | Where-Object { $_.resource_type -eq 'Document' -and $_.status_code -eq 200 })){throw 'Main document HTTP 200 not observed'}
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $exports=@()
-foreach($format in @('clash','provider','singbox')){
+foreach($format in @('clash','provider','singbox','domains')){
     $result=Post-JSON '/api/export' @{task_id=$task.id;mode='observed';category_ids=@();format=$format;policy='dibao';filename=('acceptance-'+$format);list_only=$false;use_suffix=$false;domains=@($domains|Where-Object kind -eq 'domain'|ForEach-Object hostname);excluded=@()}
     if($result.final_rules -lt 1){throw 'Empty export'}
     if($format -eq 'singbox' -and ($result.content|ConvertFrom-Json).version -ne 3){throw 'Bad sing-box version'}
     if($format -eq 'provider' -and $result.content -match ',dibao'){throw 'Provider includes policy'}
+    if($format -eq 'domains' -and ($result.filename -notlike '*.txt' -or $result.content -notmatch '\A(?:[a-z0-9.-]+\n)+\z')){throw 'Invalid domain text file'}
     [IO.File]::WriteAllText((Join-Path $OutputDirectory $result.filename),$result.content,[Text.UTF8Encoding]::new($false))
     $exports+=@{format=$format;file=$result.filename;rules=$result.final_rules}
 }
@@ -37,4 +38,4 @@ $history=(Invoke-RestMethod ($BaseURL+'/api/scans')).data
 if(-not ($history|Where-Object id -eq $task.id)){throw 'History not persisted'}
 $report=@{health=$health;task=$task;domains=$domains;requests=$requests;exports=$exports}
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'acceptance.json'),($report|ConvertTo-Json -Depth 16),[Text.UTF8Encoding]::new($false))
-Write-Host ('普通模式验收通过：'+$task.domain_count+' 个域名，'+$task.request_count+' 条请求，三种导出；结果 '+$OutputDirectory)
+Write-Host ('普通模式验收通过，'+$task.domain_count+' 个域名，'+$task.request_count+' 条请求，四种导出。结果位于 '+$OutputDirectory)

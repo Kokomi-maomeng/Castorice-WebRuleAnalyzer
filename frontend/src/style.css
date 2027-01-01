@@ -239,8 +239,8 @@ body {
 }
 .app-shell {
   height: var(--app-viewport-height);
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
   position: relative;
   overflow: clip;
@@ -275,7 +275,8 @@ body {
   min-height: 42px;
   height: 42px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* Stay centered until the right-hand controls need a little more room. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   padding-inline: 0;
   column-gap: 4px;
@@ -283,6 +284,12 @@ body {
   --window-size: 44px;
   --step-size: 36px;
   --zoom-width: 46px;
+}
+.app-titlebar.desktop-titlebar {
+  --tool-size: clamp(27px, 5cqi - 11px, 40px);
+  --window-size: clamp(27px, 5cqi - 11px, 44px);
+  --step-size: clamp(27px, 5cqi - 14px, 36px);
+  --zoom-width: clamp(42px, 5cqi, 46px);
 }
 .app-titlebar[data-window-drag] {
   user-select: none;
@@ -363,7 +370,8 @@ body {
   border-radius: 10px;
 }
 .titlebar-zoom[data-expanded="true"] .titlebar-zoom-value,
-.titlebar-more[aria-expanded="true"] {
+.titlebar-more[aria-expanded="true"],
+.titlebar-pinned [aria-expanded="true"] {
   color: var(--app-primary);
   background: color-mix(in srgb, var(--app-primary) 11%, transparent);
 }
@@ -397,31 +405,15 @@ body {
   color: white;
   background: #c42b1c;
 }
-@container titlebar (max-width: 1010px) {
-  .app-titlebar.desktop-titlebar {
-    --tool-size: 34px;
-    --window-size: 35px;
-    --step-size: 31px;
+@container titlebar (max-width: 760px) {
+  .titlebar-brand {
+    padding-inline-start: 8px;
+    gap: 5px;
   }
-}
-@container titlebar (max-width: 860px) {
   .app-titlebar .titlebar-library {
     padding-inline: 8px;
     margin: 0;
     min-width: 36px;
-  }
-  .app-titlebar .titlebar-library .library-label {
-    display: none;
-  }
-  .app-titlebar .titlebar-library .MuiButton-startIcon {
-    margin: 0;
-  }
-  .app-titlebar.desktop-titlebar {
-    /* Reserve the complete expanded zoom control and all seven actions. */
-    --tool-size: clamp(24px, calc((50cqi - 78px) / 9), 34px);
-    --window-size: var(--tool-size);
-    --step-size: var(--tool-size);
-    --zoom-width: 42px;
   }
   .desktop-titlebar .titlebar-zoom {
     margin-inline-end: 1px;
@@ -430,11 +422,21 @@ body {
     margin-inline-start: 1px;
   }
 }
-@container titlebar (max-width: 660px) {
+@container titlebar (max-width: 740px) {
   .app-titlebar:not(.desktop-titlebar) {
-    --tool-size: 30px;
+    --tool-size: 32px;
     --step-size: 28px;
     --zoom-width: 42px;
+  }
+}
+@container titlebar (width < 660px) and (width > 574px) {
+  .desktop-titlebar[data-zoom-open="true"] .library-label {
+    display: none;
+  }
+  .desktop-titlebar[data-zoom-open="true"]
+    .titlebar-library
+    .MuiButton-startIcon {
+    margin: 0;
   }
 }
 @container titlebar (max-width: 574px) {
@@ -482,6 +484,32 @@ body {
     padding-block-end: 6px;
   }
 }
+@container titlebar (min-width: 454px) and (max-width: 574px) {
+  .app-titlebar.MuiToolbar-root:not(.desktop-titlebar) {
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(
+        max-content,
+        1fr
+      );
+  }
+}
+@container titlebar (max-width: 390px) {
+  .desktop-titlebar .brand-full {
+    display: none;
+  }
+}
+@container titlebar (max-width: 310px) {
+  .titlebar-brand .brand-full {
+    display: none;
+  }
+}
+@container titlebar (width < 300px) {
+  .app-titlebar .titlebar-library .library-label {
+    display: none;
+  }
+  .app-titlebar .titlebar-library .MuiButton-startIcon {
+    margin: 0;
+  }
+}
 @container titlebar (max-width: 200px) {
   .titlebar-toolbox {
     --tool-size: 32px;
@@ -512,17 +540,23 @@ body {
   }
 }
 .app-main {
+  grid-area: 2 / 1;
+  --workspace-gap: 12px;
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-height: 0;
-  gap: 10px;
-  padding: 14px 18px;
+  gap: var(--workspace-gap);
+  padding: var(--workspace-gap) 0 var(--workspace-gap) var(--workspace-gap);
   overflow: auto;
+  scrollbar-gutter: stable;
+}
+/* The outer scrollbar occupies the right margin, even in a short window. */
+.app-main > * {
+  max-width: calc(var(--app-viewport-width) - 2 * var(--workspace-gap));
 }
 .scan-form {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -543,9 +577,12 @@ body {
   min-height: 40px;
 }
 .scan-actions {
+  margin-inline-start: auto;
   flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .scan-address {
+  flex: 1 1 180px;
   min-width: 0;
   position: relative;
   container: address / inline-size;
@@ -669,7 +706,7 @@ body {
   min-height: 360px;
   display: grid;
   grid-template-columns: minmax(290px, 0.8fr) minmax(0, 1.7fr);
-  gap: 14px;
+  gap: var(--workspace-gap);
 }
 /* The grid and its inactive panel must switch together, even across zoom changes. */
 .workspace[data-mobile-panel="domains"] > .analysis-panel,
@@ -789,20 +826,6 @@ body {
   min-width: 0;
   max-width: 100%;
 }
-.analysis-heading .analysis-help-toggle {
-  color: var(--app-primary);
-  border-radius: 999px;
-  min-width: 0;
-  min-height: 30px;
-  padding: 3px 9px;
-  white-space: nowrap;
-}
-.analysis-heading .analysis-help-toggle .MuiButton-startIcon {
-  margin-inline: 0 4px;
-}
-.analysis-heading .analysis-help-toggle[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--app-primary) 13%, transparent);
-}
 .analysis-heading .analysis-status {
   height: auto;
   min-height: 26px;
@@ -842,9 +865,7 @@ body {
 }
 .scan-time-popover > .MuiPaper-root {
   zoom: var(--app-zoom);
-  /* WebKit measures intrinsic grid tracks before nested zoom. Give the
-     card a definite width and leave room for minimum font sizes at 50%. */
-  width: max(15.5rem, calc(10.5rem / var(--app-zoom)));
+  width: max-content;
   border-radius: 18px;
   overflow: auto;
   max-width: calc((100vw - 16px) / var(--app-zoom));
@@ -870,6 +891,20 @@ body {
   margin: 0;
   text-align: end;
   overflow-wrap: anywhere;
+}
+.scan-record {
+  padding: 10px 16px;
+  border-top: 1px solid var(--app-divider);
+  background: color-mix(in srgb, var(--app-primary) 5%, transparent);
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.scan-record:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -3px;
 }
 @container application (max-width: 275px) {
   .scan-times {
@@ -900,13 +935,50 @@ body {
 .analysis-tab-row > .MuiTabs-root {
   flex: 1;
   min-width: 0;
+  padding-inline: 8px;
 }
-.analysis-tab-row .analysis-scan-info {
-  max-width: 46%;
-  margin-inline-end: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.analysis-tab-row .MuiTab-root {
+  min-width: 0;
+  max-width: none;
   white-space: nowrap;
+  padding-inline: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-tab-row:is([data-layout="compact"], [data-layout="text"])
+  > .MuiTabs-root {
+  padding-inline: 2px;
+}
+.analysis-tab-row:is([data-layout="compact"], [data-layout="text"])
+  .MuiTab-root {
+  padding-inline: 3px;
+  flex-grow: 1;
+}
+.analysis-tab-row:is([data-layout="text"], [data-layout="grid"]) .MuiTab-icon,
+.analysis-tab-row .MuiTabs-indicator {
+  display: none;
+}
+/* Anchor the underline to its label even while the tab widths change. */
+.analysis-tab-row .MuiTab-root::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform var(--motion-quick) var(--motion-ease);
+}
+.analysis-tab-row .MuiTab-root.Mui-selected::after {
+  transform: scaleX(1);
+}
+.analysis-tab-row[data-layout="grid"] .MuiTabs-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.analysis-tab-row[data-layout="grid"] .MuiTab-root {
+  min-height: 36px;
+  white-space: normal;
+  padding-inline: 2px;
+  overflow-wrap: anywhere;
 }
 .analysis-metrics {
   display: flex;
@@ -931,6 +1003,30 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+/* Balance narrow rows instead of leaving a single full-width counter. */
+@container analysis (max-width: 580px) {
+  .analysis-metrics {
+    gap: 6px;
+  }
+  .analysis-metrics .analysis-metric:lang(en) {
+    flex-basis: 90px;
+  }
+}
+@container analysis (max-width: 515px) {
+  .analysis-metrics .analysis-metric:lang(en) {
+    flex-basis: 28%;
+    border-radius: 16px;
+  }
+}
+@container analysis (max-width: 410px) {
+  #analysis-flow.analysis-body {
+    padding: 10px;
+  }
+  .analysis-metrics .analysis-metric {
+    flex-basis: 28%;
+    border-radius: 16px;
+  }
 }
 .current-page {
   display: flex;
@@ -1013,7 +1109,7 @@ body {
 }
 .request-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, clamp(84px, 16%, 106px));
+  grid-template-columns: minmax(0, 1fr) repeat(3, 126px);
   flex-shrink: 0;
   gap: 8px;
   padding: 12px;
@@ -1023,6 +1119,24 @@ body {
 }
 .request-filters .MuiSelect-icon {
   right: 3px;
+}
+@container analysis (max-width: 565px) {
+  .request-filters {
+    grid-template-columns: minmax(0, 1fr) repeat(3, 114px);
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .request-filters .MuiSelect-select.MuiOutlinedInput-input {
+    font-size: 0.875rem;
+    padding-inline: 8px 24px;
+    padding-block: 9px;
+  }
+  .request-filters .MuiOutlinedInput-root {
+    min-height: 40px;
+  }
+  .request-filters .MuiInputLabel-root:not(.MuiInputLabel-shrink) {
+    font-size: 0.875rem;
+  }
 }
 @container analysis (max-width: 480px) {
   .request-filters {
@@ -1194,11 +1308,38 @@ body {
 .logs-body .log-toolbar {
   font-variant-numeric: tabular-nums;
 }
-.log-toolbar > .MuiTypography-root {
+.log-toolbar .MuiTypography-root {
   white-space: nowrap;
 }
-.log-toolbar > .log-download {
+.log-toolbar .log-actions,
+.log-toolbar .log-download {
   display: inline-flex;
+  align-items: center;
+}
+.log-toolbar .log-actions {
+  margin-inline-start: auto;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+@container analysis (max-width: 460px) {
+  #analysis-logs {
+    padding: 10px;
+  }
+  .logs-body .log-toolbar {
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .log-toolbar .MuiTextField-root {
+    width: clamp(106px, 34cqi, 140px);
+  }
+  .log-toolbar .log-actions {
+    gap: 0;
+  }
+  .log-actions .MuiIconButton-root {
+    width: clamp(32px, 10cqi, 40px);
+    height: 38px;
+  }
 }
 .analysis-log-entry {
   display: flex;
@@ -1210,37 +1351,7 @@ body {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-@container analysis (max-width: 835px) {
-  .analysis-tab-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
-  .analysis-tab-row .analysis-scan-info {
-    max-width: none;
-    margin: 0;
-    padding: 4px 12px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
 @container analysis (max-width: 510px) {
-  .analysis-tab-row .MuiTabs-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .analysis-tab-row .MuiTab-root {
-    min-height: 36px;
-    max-width: none;
-    white-space: normal;
-  }
-  .analysis-tab-row .MuiTabs-scrollButtons,
-  .analysis-tab-row .MuiTabs-indicator {
-    display: none;
-  }
-  .analysis-tab-row .MuiTab-root.Mui-selected {
-    box-shadow: inset 0 -2px currentColor;
-  }
   .analysis-heading {
     column-gap: 5px;
     justify-content: flex-start;
@@ -1253,15 +1364,6 @@ body {
   }
 }
 @container analysis (max-width: 395px) {
-  .analysis-tab-row .MuiTab-icon {
-    display: none;
-  }
-  .analysis-tab-row .MuiTab-root {
-    padding-inline: 2px;
-  }
-  .analysis-heading .analysis-help-toggle {
-    padding-inline: 5px;
-  }
   .analysis-heading {
     padding-inline: 8px;
   }
@@ -1346,49 +1448,72 @@ body {
   scrollbar-gutter: stable;
 }
 .export-settings {
+  container: export-settings / inline-size;
   flex-shrink: 0;
   padding: 4px 0;
 }
 .export-primary-controls {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: max(256px, 26%) minmax(0, 1fr);
   align-items: stretch;
   gap: 8px 12px;
 }
-.export-format > .segmented-control,
-.export-policy > .MuiInputBase-root {
+.export-format > .segmented-control {
   height: 100%;
+  /* Allocate more room to the full sing-box name and keep the indicator
+     bounded while switching between a strip and a two-row grid. */
+  grid-template-columns: 26% 24% 30% 20%;
+  --selection: 0 74% 0 0;
 }
-.export-primary-controls > .export-policy {
-  flex: 1 1 155px;
-  min-width: min(100%, 155px);
-  max-width: 225px;
+.export-format > .segmented-control:has(input[value="provider"]:checked) {
+  --selection: 0 50% 0 26%;
 }
-.export-primary-controls > .export-scope {
-  flex: 0 1 294px;
+.export-format > .segmented-control:has(input[value="singbox"]:checked) {
+  --selection: 0 20% 0 50%;
 }
-.export-scope .segmented-option > span {
+.export-format > .segmented-control:has(input[value="domains"]:checked) {
+  --selection: 0 0 0 80%;
+}
+.export-format > .segmented-control::before {
+  inset: 3px;
+  width: auto;
+  transform: none;
+  clip-path: inset(var(--selection) round 8px);
+  transition: clip-path var(--motion-standard) var(--motion-ease);
+}
+.export-primary-controls .segmented-option > span {
   padding-inline: 2px;
+  text-wrap: balance;
 }
 .export-primary-controls > .export-format {
   min-width: 0;
-  flex: 1 1 465px;
-  max-width: 610px;
 }
-@container application (min-width: 895px) {
+@container export-settings (width < 892px) {
   .export-primary-controls {
-    display: grid;
-    grid-template-columns: minmax(278px, 0.5fr) minmax(0, 1fr) minmax(
-        144px,
-        0.37fr
-      );
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-@container application (max-width: 540px) {
-  .export-primary-controls > .export-policy,
-  .export-primary-controls > .export-scope {
-    max-width: none;
-    flex-basis: 100%;
+@container export-settings (540px <= width < 628px) {
+  .export-format .segmented-option > span {
+    font-size: 0.75rem;
+  }
+}
+@container export-settings (width < 540px) {
+  .export-format > .segmented-control {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, 1fr);
+  }
+  .export-format > .segmented-control::before {
+    --x: var(--column, 0%);
+    --y: var(--row, 0%);
+    --selection: var(--y) calc(50% - var(--x)) calc(50% - var(--y)) var(--x);
+  }
+  .export-format > .segmented-control:has(label:nth-child(even) input:checked) {
+    --column: 50%;
+  }
+  .export-format
+    > .segmented-control:has(label:nth-child(n + 3) input:checked) {
+    --row: 50%;
   }
 }
 .export-library {
@@ -1543,17 +1668,7 @@ body {
     width: 100%;
   }
 }
-@container application (max-height: 640px) {
-  .app-main {
-    padding: 8px 12px;
-    gap: 6px;
-  }
-}
 @container application (max-width: 850px) {
-  .app-main {
-    padding: 10px;
-    gap: 8px;
-  }
   .workspace {
     --inactive-panel-display: none;
     grid-template-columns: minmax(0, 1fr);
@@ -1564,30 +1679,21 @@ body {
     flex-shrink: 0;
   }
   .scan-form {
-    grid-template-columns: max-content minmax(0, 1fr);
     gap: 8px;
   }
-  .scan-form > .scan-address {
-    grid-row: 1;
-    grid-column: 2;
-  }
   .scan-form > .scan-mode {
-    grid-row: 1;
-    grid-column: 1;
-    width: 13.5rem;
+    width: 13rem;
   }
   .scan-form > .scan-mode:lang(en) {
     width: 15.5rem;
-  }
-  .scan-form .scan-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
   }
 }
 @container application (max-width: 560px) {
   .history-footer {
     padding-inline: 12px 4px;
   }
+}
+@container application (max-width: 705px) {
   .scan-actions .MuiButton-root {
     padding-inline: 6px;
     min-width: 0;
@@ -1598,33 +1704,9 @@ body {
   }
 }
 @container application (max-width: 490px) {
-  .scan-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .scan-form > .scan-mode:lang(en),
-  .scan-form > .scan-mode,
-  .scan-form > .scan-address {
-    grid-row: auto;
-    grid-column: 1;
+  .scan-form > .scan-mode {
     width: 100%;
-  }
-}
-@container application (max-width: 322px) {
-  .app-main {
-    padding-inline: 6px;
-  }
-}
-@container application (max-height: 500px) and (min-width: 561px) {
-  .scan-controls {
-    padding: 8px !important;
-  }
-  .scan-form {
-    gap: 6px;
-  }
-}
-@container application (max-height: 450px) {
-  .workspace {
-    min-height: 420px;
   }
 }
 

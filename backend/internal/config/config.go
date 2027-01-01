@@ -26,7 +26,9 @@ func Validate(s model.Settings) error {
 	if s.LogLevel != "DEBUG" && s.LogLevel != "INFO" && s.LogLevel != "WARN" && s.LogLevel != "ERROR" {
 		return &Error{"未知日志级别"}
 	}
-	if s.ExportFormat != "clash" && s.ExportFormat != "provider" && s.ExportFormat != "singbox" {
+	switch s.ExportFormat {
+	case "clash", "provider", "singbox", "domains":
+	default:
 		return &Error{"未知导出格式"}
 	}
 	if s.TaskEventLimit < 0 || s.TaskEventLimit > 100000 {

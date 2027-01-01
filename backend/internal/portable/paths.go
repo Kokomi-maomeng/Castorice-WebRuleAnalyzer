@@ -65,6 +65,32 @@ func (p Paths) Environment() error {
 	return nil
 }
 
+// Directory resolves a desktop action, never a path supplied by the page.
+// Recheck the target in case it was replaced after startup.
+func (p Paths) Directory(name string) (string, bool) {
+	var dir string
+	switch name {
+	case "data":
+		dir = p.Data
+	case "exports":
+		dir = p.Exports
+	default:
+		return "", false
+	}
+	if !filepath.IsAbs(dir) || dir != filepath.Join(p.Root, name) {
+		return "", false
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", false
+	}
+	actual, err := filepath.EvalSymlinks(dir)
+	if err != nil || !strings.EqualFold(actual, dir) {
+		return "", false
+	}
+	return dir, true
+}
+
 // SaveExport uses exclusive creation, keeping previous exports intact.
 func (p Paths) SaveExport(name, content string) (string, error) {
 	if !exportname.Valid(name) || filepath.Base(name) != name {
@@ -72,7 +98,7 @@ func (p Paths) SaveExport(name, content string) (string, error) {
 	}
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext != ".yaml" && ext != ".yml" && ext != ".json" && ext != ".txt" {
-		return "", errors.New("只允许 YAML、JSON 或来源说明 TXT")
+		return "", errors.New("只允许 YAML、JSON 或 TXT 文件")
 	}
 	if len(content) > model.MaxExportBytes {
 		return "", errors.New("导出内容超过 16 MiB")

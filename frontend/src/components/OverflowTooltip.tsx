@@ -7,12 +7,10 @@ export default function OverflowTooltip({
   children,
   title,
   selector,
-  extra = false,
 }: {
   children: ReactElement;
   title: string;
   selector?: string;
-  extra?: boolean;
 }) {
   const target = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
@@ -27,12 +25,11 @@ export default function OverflowTooltip({
   function needed() {
     return (
       !!title &&
-      (extra ||
-        boxes().some(
-          (box) =>
-            box.scrollWidth > box.clientWidth ||
-            getComputedStyle(box).display === "none",
-        ))
+      boxes().some(
+        (box) =>
+          box.scrollWidth > box.clientWidth ||
+          getComputedStyle(box).display === "none",
+      )
     );
   }
   useLayoutEffect(() => {
@@ -45,7 +42,7 @@ export default function OverflowTooltip({
     const observer = new ResizeObserver(update);
     boxes().forEach((box) => observer.observe(box));
     return () => observer.disconnect();
-  }, [open, selector, title, extra]);
+  }, [open, selector, title]);
 
   return (
     <Tooltip

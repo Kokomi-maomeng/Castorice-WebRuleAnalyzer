@@ -62,17 +62,20 @@ try {
   await page.mouse.move(1,1);
   await settings.locator('.settings-defaults').scrollIntoViewIfNeeded();
   await verifyDefaultsLayout(page, false);
-  const paths = settings.locator('.storage-paths dd');
+  const paths = settings.locator('.storage-path-value');
   assert.deepEqual(await paths.allTextContents(), await page.evaluate(() =>
     [window.castoriceDesktop.dataDir, window.castoriceDesktop.exportDir]));
+  for (const name of ['打开数据目录', '打开导出目录', '复制数据目录路径', '复制导出目录路径']) {
+    assert(await settings.getByRole('button', {name, exact:true}).isEnabled());
+  }
   assert(await paths.evaluateAll(nodes => {
     const [first, second] = nodes.map(node => node.getBoundingClientRect());
     return Math.abs(first.x - second.x) < 1 && second.y >= first.bottom - 1 &&
       nodes.every(node => node.scrollWidth <= node.clientWidth + 1);
   }), 'Desktop path values align and wrap inside their column');
   await settings.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-defaults.png')});
-  assert.deepEqual(await settings.locator('.defaults-heading .MuiTypography-caption').allTextContents(),[
-   '可在预览时调整格式和策略组', '设为 0 保留全部，任务结束后可翻页或导出'
+  assert.deepEqual(await settings.locator('.defaults-hint').allTextContents(),[
+   '仅用于 Clash / Mihomo YAML', '0 保留全部'
   ]);
   assert.equal(await settings.getByRole('spinbutton').count(), 0);
   await settings.getByRole('button', { name: '数据与日志' }).click();
@@ -106,13 +109,18 @@ try {
   await page.getByRole('button', { name: /^打开历史 / }).first().click();
   await page.getByRole('button',{name:'帮助',exact:true}).click();
   const help = page.getByRole('region',{name:'帮助'});
+  await help.getByText('页面和资源均已加载').waitFor();
+  await help.getByRole('radio',{name:'图片超时'}).check();
   await help.getByText('页面已打开，只有图片超时').waitFor();
   await help.getByRole('radio',{name:'主文档超时'}).check();
   await help.getByText('已访问 0 页',{exact:true}).waitFor();
   await help.getByRole('radio',{name:'正常加载'}).check();
   await help.getByText('已访问 1 页',{exact:true}).waitFor();
   await help.locator('img').evaluate(img => img.decode());
+  await help.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))));
   await page.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-help.png')});
+  await page.getByRole('button',{name:'帮助',exact:true}).click();
+  await help.waitFor({state:'hidden'});
   await page.getByRole('tab',{name:/已访问页面/}).click();
   const visited=page.getByRole('table',{name:'已访问页面'});
   await visited.getByText('首次访问').waitFor();
@@ -145,6 +153,25 @@ try {
     return container && getComputedStyle(container).opacity === '1';
   }), 'Export dialog is fully opaque once open');
   await candidates[0].screenshot({ path: process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-export.png') });
+  const clash=dialog.getByRole('radio',{name:'Clash / Mihomo YAML'});
+  await clash.click();
+  const menu = dialog.getByRole('region',{name:'Clash 输出选项'});
+  assert.equal(await menu.getByLabel('策略组名称').inputValue(),'桌面验证组');
+  await page.waitForTimeout(300);
+  await page.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-clash.png')});
+  await page.keyboard.press('Escape');
+  const txt=dialog.getByRole('radio',{name:'纯域名 TXT'});
+  await txt.check();
+  await dialog.getByRole('tab',{name:'文件内容'}).click();
+  await dialog.locator('.preview-file-text').filter({hasText:/^example\.com$/}).waitFor();
+  await txt.click();
+  await dialog.getByRole('checkbox',{name:'仅保留主域名'}).check();
+  await page.waitForTimeout(350);
+  await page.screenshot({path:process.env.CASTORICE_DESKTOP_SCREENSHOT.replace(/\.png$/, '-domains.png')});
+  await page.keyboard.press('Escape');
+  await save.click();
+  await saved.waitFor({state:'visible',timeout:7000});
+  assert.equal(await fs.readFile(path.join(exportDir,'castorice-rules.txt'),'utf8'),'example.com\n');
   await dialog.getByRole('button', { name: '关闭导出', exact: true }).click();
   await candidates[0].getByRole('button', { name: '重置工作区', exact: true }).click();
   await candidates[0].getByText('等待首次发现', { exact: true }).waitFor();

@@ -1,5 +1,12 @@
-import { tr } from "../i18n";
-import { useState } from "react";
+import { locale, tr } from "../i18n";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
 import { Box, Button, Typography } from "@mui/material";
 import {
   ArrowForwardRounded,
@@ -14,6 +21,19 @@ import lake from "../assets/help-lake.svg";
 import "../styles/analysis-help.css";
 
 const examples = {
+  normal: {
+    get label() {
+      return tr("正常加载");
+    },
+    get title() {
+      return tr("页面和资源均已加载");
+    },
+    get detail() {
+      return tr(
+        "网页正文、样式和配图都已收完。页面记为已访问，后续异步请求会在观察期间继续记录。",
+      );
+    },
+  },
   image: {
     get label() {
       return tr("图片超时");
@@ -53,21 +73,9 @@ const examples = {
       );
     },
   },
-  normal: {
-    get label() {
-      return tr("正常加载");
-    },
-    get title() {
-      return tr("页面和资源均已加载");
-    },
-    get detail() {
-      return tr(
-        "网页正文、样式和配图都已收完。页面记为已访问，后续异步请求会在观察期间继续记录。",
-      );
-    },
-  },
 } as const;
 type Scene = keyof typeof examples;
+const scenes = Object.keys(examples) as Scene[];
 
 const questions = () =>
   [
@@ -139,134 +147,283 @@ function SamplePage({ scene }: { scene: Scene }) {
 }
 
 export default function AnalysisHelp({
+  open,
+  onClose,
   timeouts,
   showTimeouts,
 }: {
+  open: boolean;
+  onClose: () => void;
   timeouts: number;
   showTimeouts: () => void;
 }) {
-  const [scene, setScene] = useState<Scene>("image");
-  const example = examples[scene];
+  const sheet = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; y: number; height: number } | null>(null);
+  const moved = useRef(false);
+  const [scene, setScene] = useState<Scene>("normal");
+  const [answers, setAnswers] = useState<number[]>([]);
+
+  function close() {
+    onClose();
+    document.getElementById("help-toggle")?.focus({ preventScroll: true });
+  }
+  function endDrag(event: PointerEvent<HTMLButtonElement>) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    drag.current = null;
+    sheet.current?.removeAttribute("data-dragging");
+    sheet.current?.style.removeProperty("--pull");
+    if (
+      event.type === "pointerup" &&
+      event.clientY - start.y >= Math.min(96, start.height * 0.18)
+    ) {
+      moved.current = true;
+      close();
+    }
+  }
+  useLayoutEffect(() => {
+    if (!open) {
+      drag.current = null;
+      sheet.current?.removeAttribute("data-dragging");
+      sheet.current?.style.removeProperty("--pull");
+      return;
+    }
+    setScene("normal");
+    setAnswers([]);
+    if (body.current) {
+      body.current.scrollTop = 0;
+      body.current.focus({ preventScroll: true });
+    }
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector(
+          '[role="dialog"], .MuiPopover-root, .titlebar-toolbox[data-open="true"]',
+        )
+      )
+        return;
+      event.preventDefault();
+      close();
+    }
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [open, onClose]);
+
+  const active = scenes.indexOf(scene);
   const failed = scene === "page";
-  const requests = failed
-    ? [["Document", tr("主文档"), true] as const]
-    : ([
-        ["Document", tr("主文档"), false],
-        ["Stylesheet", tr("样式表"), scene === "style"],
-        ["Image", tr("图片"), scene === "image"],
-      ] as const);
+  const requests = [
+    ["Document", tr("主文档"), failed],
+    ["Stylesheet", tr("样式表"), scene === "style"],
+    ["Image", tr("图片"), scene === "image"],
+  ] as const;
   return (
-    <Box
-      className="analysis-body scroll-region analysis-help"
+    <section
+      ref={sheet}
+      className="analysis-help"
       role="region"
       id="analysis-help"
-      aria-labelledby="analysis-help-toggle"
-      tabIndex={0}
+      aria-label={tr("帮助")}
+      aria-hidden={!open}
+      inert={!open}
     >
-      <div className="help-inner">
-        <Typography component="h2" variant="h6">
-          {tr("页面加载与超时")}
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {tr("选择一个示例，看看网页外观和扫描记录会怎样变化")}
-        </Typography>
-        <div
-          className="help-choices"
-          role="radiogroup"
-          aria-label={tr("加载示例")}
-        >
-          {(Object.keys(examples) as Scene[]).map((key) => (
-            <label key={key}>
-              <input
-                type="radio"
-                name="loading-example"
-                value={key}
-                checked={scene === key}
-                onChange={() => setScene(key)}
-              />
-              <span>{examples[key].label}</span>
-            </label>
-          ))}
-        </div>
-        <div className="help-example">
-          <div className="help-preview">
-            <div className="help-preview-bar">
-              {tr("示例网页")}
-              <span>{tr("快速扫描 · 导航时限 2 秒")}</span>
-            </div>
-            <SamplePage scene={scene} />
-          </div>
-          <div className="help-ledger">
-            <div className="help-preview-bar">
-              {tr("网络请求")}
-              <span>{tr("已访问 {0} 页", failed ? 0 : 1)}</span>
-            </div>
-            <ul aria-label={tr("示例请求")}>
-              {requests.map(([kind, label, slow]) => (
-                <li key={kind}>
-                  <div>
-                    {label} <span lang="en">{kind}</span>
-                  </div>
-                  <Box
-                    component="strong"
-                    sx={{
-                      color: slow
-                        ? failed
-                          ? "error.main"
-                          : "warning.main"
-                        : "success.main",
-                    }}
-                  >
-                    {slow ? <ScheduleRounded /> : <CheckCircleRounded />}
-                    {slow ? tr("超时") : "200"}
-                  </Box>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-        <Box
-          aria-live="polite"
-          aria-atomic
-          className="help-verdict"
-          sx={{ color: failed ? "error.main" : "success.main" }}
-        >
-          {failed ? <ErrorOutlineRounded /> : <CheckCircleRounded />}
-          <div>
-            <strong>{example.title}</strong>
-            <Typography variant="body2" color="text.primary">
-              {example.detail}
-            </Typography>
-          </div>
-        </Box>
-        {timeouts > 0 && (
-          <Button
-            size="small"
-            onClick={showTimeouts}
-            endIcon={<ArrowForwardRounded />}
+      <button
+        type="button"
+        className="help-handle"
+        aria-label={tr("向下拖动或点击收起帮助")}
+        onClick={(event) => {
+          if (!moved.current || event.detail === 0) close();
+        }}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0 || !sheet.current) return;
+          moved.current = false;
+          drag.current = {
+            id: event.pointerId,
+            y: event.clientY,
+            height: sheet.current.getBoundingClientRect().height,
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current;
+          if (!start || start.id !== event.pointerId || !sheet.current) return;
+          const dy = event.clientY - start.y;
+          if (!moved.current && Math.abs(dy) < 4) return;
+          moved.current = true;
+          sheet.current.setAttribute("data-dragging", "");
+          sheet.current.style.setProperty(
+            "--pull",
+            Math.max(0, dy / start.height) * 100 + "%",
+          );
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+      />
+      <div className="help-scroll" ref={body} tabIndex={-1}>
+        <div className="help-inner">
+          <Typography component="h2" variant="h5" className="help-heading">
+            {tr("采集结果解读")}
+          </Typography>
+          <div
+            className="help-choices"
+            role="radiogroup"
+            aria-label={tr("加载示例")}
+            style={
+              {
+                "--choice": active,
+                "--choice-col": active % 2,
+                "--choice-row": Math.floor(active / 2),
+              } as CSSProperties
+            }
           >
-            {tr("查看本次采集的 {0} 条超时请求", timeouts)}
-          </Button>
-        )}
-        <Typography
-          component="h3"
-          variant="subtitle1"
-          sx={{ mt: 2, fontWeight: 700 }}
-        >
-          {tr("常见问题")}
-        </Typography>
-        {questions().map(([q, a]) => (
-          <details key={q}>
-            <summary>
-              {q}
-              <ExpandMoreRounded />
-            </summary>
-            <Typography variant="body2" color="text.secondary">
-              {a}
+            {scenes.map((key) => (
+              <label key={key}>
+                <input
+                  type="radio"
+                  name="loading-example"
+                  value={key}
+                  checked={scene === key}
+                  onChange={() => setScene(key)}
+                />
+                <span>{examples[key].label}</span>
+              </label>
+            ))}
+          </div>
+          <div className="help-example">
+            <div className="help-comparison" key={scene}>
+              <div className="help-preview">
+                <div className="help-preview-bar">
+                  {tr("示例网页")}
+                  <span>{tr("快速扫描 · 导航时限 2 秒")}</span>
+                </div>
+                <SamplePage scene={scene} />
+              </div>
+              <div className="help-ledger">
+                <div className="help-preview-bar">
+                  {tr("网络请求")}
+                  <span>{tr("已访问 {0} 页", failed ? 0 : 1)}</span>
+                </div>
+                <ul aria-label={tr("示例请求")}>
+                  {requests.map(([kind, label, slow]) => (
+                    <li key={kind}>
+                      <div>
+                        {label}{" "}
+                        {locale() !== "en" && <span lang="en">{kind}</span>}
+                      </div>
+                      {failed && kind !== "Document" ? (
+                        <span>{tr("未请求")}</span>
+                      ) : (
+                        <Box
+                          component="strong"
+                          sx={{
+                            color: slow
+                              ? failed
+                                ? "error.main"
+                                : "warning.main"
+                              : "success.main",
+                          }}
+                        >
+                          {slow ? <ScheduleRounded /> : <CheckCircleRounded />}
+                          {slow ? tr("超时") : "200"}
+                        </Box>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <Box
+              aria-live="polite"
+              aria-atomic
+              className="help-verdict"
+              sx={{
+                color: failed
+                  ? "error.main"
+                  : scene === "normal"
+                    ? "success.main"
+                    : "warning.main",
+              }}
+            >
+              {failed ? (
+                <ErrorOutlineRounded />
+              ) : scene === "normal" ? (
+                <CheckCircleRounded />
+              ) : (
+                <ScheduleRounded key={scene} />
+              )}
+              <div className="help-explanation">
+                {scenes.map((key) => (
+                  <div key={key} aria-hidden={scene !== key}>
+                    <strong>{examples[key].title}</strong>
+                    <Typography variant="body2" sx={{ color: "text.primary" }}>
+                      {examples[key].detail}
+                    </Typography>
+                  </div>
+                ))}
+              </div>
+            </Box>
+          </div>
+          {timeouts > 0 && (
+            <Button
+              size="small"
+              onClick={showTimeouts}
+              endIcon={<ArrowForwardRounded />}
+            >
+              {tr("查看本次采集的 {0} 条超时请求", timeouts)}
+            </Button>
+          )}
+          <div className="help-faq">
+            <Typography
+              component="h3"
+              variant="subtitle1"
+              sx={{ mt: 2, fontWeight: 700 }}
+            >
+              {tr("常见问题")}
             </Typography>
-          </details>
-        ))}
+            {questions().map(([q, a], index) => {
+              const expanded = answers.includes(index);
+              const id = "help-answer-" + index;
+              return (
+                <div key={q} className="help-question">
+                  <button
+                    type="button"
+                    aria-controls={id}
+                    aria-expanded={expanded}
+                    onClick={() =>
+                      setAnswers((old) =>
+                        old.includes(index)
+                          ? old.filter((item) => item !== index)
+                          : [...old, index],
+                      )
+                    }
+                  >
+                    {q}
+                    <ExpandMoreRounded />
+                  </button>
+                  <div
+                    id={id}
+                    className="help-answer"
+                    aria-hidden={!expanded}
+                    inert={!expanded}
+                  >
+                    <div>
+                      <Typography variant="body2" color="text.secondary">
+                        {a}
+                      </Typography>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
-    </Box>
+    </section>
   );
 }

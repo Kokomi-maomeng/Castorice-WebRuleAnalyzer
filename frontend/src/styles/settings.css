@@ -209,14 +209,11 @@
   top: auto;
   bottom: 8px;
 }
-.browser-controls,
-.settings-defaults {
+.browser-controls {
   display: grid;
   align-items: start;
   gap: 18px var(--settings-gap);
   padding-top: 10px;
-}
-.browser-controls {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .browser-controls > .MuiButton-root {
@@ -224,45 +221,42 @@
   border-radius: 12px;
 }
 .settings-defaults {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
-  padding-top: 4px;
-  gap: var(--settings-gap);
+  display: grid;
+  padding-block: 4px;
+  gap: 8px;
 }
 .defaults-group {
   display: grid;
-  /* Equal-height cards share the space above their two field rows.
-     The longer translated hint determines the room for both headings. */
-  grid-template-rows: 1fr auto auto;
+  grid-template-columns: 66px minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
   min-width: 0;
   gap: 10px;
-  border: 1px solid var(--app-divider);
-  background: var(--settings-hover);
-  border-radius: 18px;
-  padding: 12px;
+}
+.defaults-group:lang(en) {
+  grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1.15fr);
 }
 .defaults-heading {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 2px;
-}
-.defaults-heading h3 {
-  display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 0.92rem;
   color: var(--app-primary);
   margin: 0;
 }
-.defaults-heading .MuiTypography-caption {
-  min-width: 0;
-  line-height: 1.45;
-  text-wrap: balance;
+.defaults-group .settings-field .MuiInputLabel-shrink {
+  display: flex;
+  width: calc(100% - 26px);
+  align-items: center;
+  gap: 6px;
+}
+.defaults-hint {
+  margin-inline-start: auto;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--app-primary);
 }
 .storage-usage {
-  margin-top: 4px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -274,19 +268,141 @@
 }
 .storage-paths {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0 4px;
-  margin: 4px 0 0;
+  gap: 6px;
+  margin-top: 6px;
+}
+.storage-directory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border: 1px solid var(--settings-outline);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--app-surface);
+}
+.storage-directory:focus-within,
+.storage-directory:hover {
+  border-color: var(--app-primary);
+}
+.storage-directory .storage-path-open {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 18px;
+  gap: 8px;
+  align-self: stretch;
+  min-height: 40px;
+  padding: 5px 10px;
+  text-align: start;
   color: var(--settings-muted);
   font-size: 0.78rem;
-  line-height: 1.5;
+  line-height: 1.4;
 }
-.storage-paths dd {
-  margin: 0;
+.storage-directory .storage-path-open:lang(en) {
+  grid-template-columns: 116px minmax(0, 1fr) 18px;
+}
+.storage-path-label,
+.storage-path-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--app-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.storage-path-action svg,
+.storage-directory .storage-path-copy svg {
+  font-size: 18px;
+}
+.storage-path-value {
   overflow-wrap: anywhere;
   user-select: text;
+  -webkit-user-select: text;
+}
+.storage-directory .storage-path-copy {
+  width: 34px;
+  height: 34px;
+  margin-inline: 4px;
+}
+.storage-path-open::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  width: 1px;
+  height: 22px;
+  background: var(--app-divider);
+}
+.storage-directory .storage-path-open:is(:hover, :focus-visible),
+.storage-directory .storage-path-copy:is(:hover, :focus-visible),
+.storage-directory[data-state="copied"] .storage-path-copy {
+  background-color: var(--settings-hover);
+  color: var(--app-primary);
+}
+.storage-directory :is(.storage-path-open, .storage-path-copy):focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
+}
+.storage-directory[aria-busy="true"] button {
+  cursor: progress;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .storage-directory,
+  .storage-directory .storage-path-open,
+  .storage-directory .storage-path-copy,
+  .storage-path-action,
+  .storage-path-label svg {
+    transition:
+      background-color var(--motion-quick) var(--motion-ease),
+      border-color var(--motion-quick) var(--motion-ease),
+      color var(--motion-quick) var(--motion-ease),
+      transform var(--motion-standard) var(--motion-ease);
+  }
+  .storage-path-open:is(:hover, :focus-visible) .storage-path-label svg {
+    transform: rotate(-6deg) translateY(-1px);
+  }
+  .storage-directory[data-state="idle"]
+    .storage-path-open:is(:hover, :focus-visible)
+    .storage-path-action {
+    transform: translate(1px, -1px);
+  }
+  .storage-directory .storage-path-open:active {
+    transform: scale(0.991);
+  }
+  .storage-directory[data-state="opening"] .storage-path-action,
+  .storage-directory[data-state="copying"] .storage-path-copy svg {
+    animation: directory-pending 700ms ease-in-out infinite alternate;
+  }
+  .storage-directory[data-state="opened"] .storage-path-action,
+  .storage-directory[data-state="copied"] .storage-path-copy svg {
+    animation: directory-confirm var(--motion-enter) var(--motion-ease);
+  }
+}
+@keyframes directory-pending {
+  to {
+    opacity: 0.45;
+    transform: translateY(-2px);
+  }
+}
+@keyframes directory-confirm {
+  from {
+    opacity: 0;
+    transform: scale(0.7) rotate(-15deg);
+  }
+  70% {
+    transform: scale(1.12);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 @container settings (max-width: 465px) {
+  .storage-paths .storage-directory .storage-path-open {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    gap: 3px 6px;
+  }
+  .storage-path-value {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
   .storage-usage {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
@@ -523,12 +639,34 @@
     grid-column: span 2;
   }
 }
-@container settings (max-width: 570px) {
-  .settings-defaults {
+@container settings (max-width: 660px) {
+  .settings-defaults .defaults-group {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    row-gap: 6px;
+  }
+  .defaults-heading {
+    grid-column: 1 / -1;
+  }
+}
+@container settings (width < 480px) {
+  .settings-defaults .defaults-group {
     grid-template-columns: minmax(0, 1fr);
   }
-  .defaults-group {
-    padding: 10px;
+}
+@container settings (width < 293px) or (480px <= width < 570px) {
+  .defaults-group .settings-field .MuiInputLabel-shrink:has(.defaults-hint) {
+    display: block;
+    white-space: normal;
+    line-height: 16px;
+  }
+  .defaults-hint {
+    display: block;
+  }
+  .defaults-group .settings-field .MuiFilledInput-root {
+    min-height: 80px;
+  }
+  .defaults-group .settings-field .MuiFilledInput-root .MuiFilledInput-input {
+    padding-top: 44px;
   }
 }
 @container settings (max-width: 490px) {

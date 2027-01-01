@@ -22,7 +22,7 @@ import type { RuleSource } from "../types";
 import { calendarDay, tipText } from "../utils/format";
 
 export interface ExportMenu {
-  kind: "clash" | "library";
+  kind: "clash" | "domains" | "library";
   anchor: HTMLElement;
 }
 
@@ -73,9 +73,14 @@ export default function ExportPopover({
       disablePortal
       role="presentation"
       // Measure the stationary wrapper, never the button while its press animation is settling.
-      anchorEl={library ? menu.anchor.parentElement : menu.anchor}
+      anchorEl={
+        library
+          ? menu.anchor.parentElement
+          : (menu.anchor.closest<HTMLElement>(".segmented-control") ??
+            menu.anchor)
+      }
       className="export-popover"
-      placement={library ? "bottom-end" : "bottom-start"}
+      placement={menu.kind === "clash" ? "bottom-start" : "bottom-end"}
       modifiers={offsets}
       popperOptions={position}
     >
@@ -95,8 +100,14 @@ export default function ExportPopover({
         }}
         elevation={6}
         role="region"
-        id={library ? "export-downloads" : "clash-options"}
-        aria-label={library ? tr("规则库下载") : tr("Clash 输出选项")}
+        id={library ? "export-downloads" : menu.kind + "-options"}
+        aria-label={
+          library
+            ? tr("规则库下载")
+            : menu.kind === "domains"
+              ? tr("纯域名输出选项")
+              : tr("Clash 输出选项")
+        }
         sx={{ border: 1, borderColor: "divider", p: library ? 0 : 0.75 }}
       >
         {children}

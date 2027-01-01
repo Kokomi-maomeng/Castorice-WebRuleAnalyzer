@@ -17,7 +17,7 @@ const (
 
 var systemLanguage string
 
-func windowBridge(origin string, paths portable.Paths, command, initialSystemTheme string) string {
+func windowBridge(origin string, paths portable.Paths, command, initialSystemTheme, openDirectory string) string {
 	base, _ := json.Marshal(origin)
 	metadata, _ := json.Marshal(map[string]string{"dataDir": paths.Data, "exportDir": paths.Exports, "version": model.Version, "systemLanguage": systemLanguage})
 	return `if (window === window.top && location.origin === ` + string(base) + `) {
@@ -32,6 +32,10 @@ func windowBridge(origin string, paths portable.Paths, command, initialSystemThe
 		Object.defineProperty(window, 'castoriceWindow', {value: Object.freeze({
 			get maximized() { return maximized; },
 			get systemDark() { return systemDark; },
+			async openDirectory(target) {
+				if (target !== 'data' && target !== 'exports') return 'unavailable';
+				` + openDirectory + `
+			},
 			command: action => { ` + command + ` }
 		})});
 	}`

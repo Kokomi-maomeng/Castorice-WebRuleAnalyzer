@@ -23,6 +23,41 @@ func TestGeneratedUnicodeExportAndAttributionSave(t *testing.T) {
 	}
 }
 
+func TestDesktopDirectoryTargets(t *testing.T) {
+	for _, name := range []string{"本地 便携版", "other & folder"} {
+		root := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Open(filepath.Join(root, "app"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"data", "exports"} {
+			if dir, ok := p.Directory(key); !ok || dir != filepath.Join(p.Root, key) {
+				t.Fatalf("unexpected %s directory %q in %q", key, dir, p.Root)
+			}
+		}
+		for _, key := range []string{"", ".", "../data", "data/logs", "logs", p.Exports} {
+			if dir, ok := p.Directory(key); ok || dir != "" {
+				t.Fatalf("unexpected directory action %q", key)
+			}
+		}
+		if err := os.Remove(p.Exports); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := p.Directory("exports"); ok {
+			t.Fatal("missing directory accepted")
+		}
+		if err := os.WriteFile(p.Exports, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := p.Directory("exports"); ok {
+			t.Fatal("ordinary file accepted as a directory")
+		}
+	}
+}
+
 func TestPortableExportsAndTemp(t *testing.T) {
 	root := t.TempDir()
 	p, err := Open(filepath.Join(root, "中文软件.exe"))

@@ -268,10 +268,25 @@ describe("重置工作区", () => {
     render(<App />);
     await screen.findByText("等待首次发现");
     const open = vi.spyOn(window, "open");
-    fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+    const titlebar = within(screen.getByRole("banner"));
+    const toggle = titlebar.getByRole("button", { name: "帮助" });
+    expect(
+      titlebar.getByRole("button", { name: "软件设置" }).nextElementSibling,
+    ).toBe(toggle);
+    expect(toggle).toHaveTextContent("");
+    fireEvent.click(toggle);
     const help = within(screen.getByRole("region", { name: "帮助" }));
-    expect(help.getByText("页面已打开，只有图片超时")).toBeVisible();
+    expect(help.getByRole("heading", { name: "采集结果解读" })).toBeVisible();
+    expect(help.queryByText("离线示例，不影响当前采集")).toBeNull();
+    const question = help.getByRole("button", { name: "怎样找到超时的请求？" });
+    fireEvent.click(question);
+    expect(question).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(document.querySelector("main")).toHaveAttribute("inert");
+    expect(help.getAllByRole("radio")[0]).toBeChecked();
+    expect(help.getByText("页面和资源均已加载")).toBeVisible();
     for (const [name, result] of [
+      ["图片超时", "已访问 1 页"],
       ["样式超时", "已访问 1 页"],
       ["主文档超时", "已访问 0 页"],
       ["正常加载", "已访问 1 页"],
@@ -287,8 +302,16 @@ describe("重置工作区", () => {
         ([path, method]) => path === "/scans" && method === "POST",
       ),
     ).toBe(false);
-    fireEvent.click(screen.getByRole("tab", { name: "运行日志" }));
+    fireEvent.click(help.getByRole("radio", { name: "主文档超时" }));
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "帮助" })).toBeNull();
+    expect(document.querySelector("main")).not.toHaveAttribute("inert");
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
+    expect(help.getByRole("radio", { name: "正常加载" })).toBeChecked();
+    expect(question).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(help.getByRole("button", { name: /收起帮助/ }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
   it("打开历史和重置工作区均保留下次采集的设置", async () => {
     render(<App />);
@@ -317,15 +340,18 @@ describe("重置工作区", () => {
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "保存设置" }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    const summary = await screen.findByText(/下次 · 自行交互 · 200s 上限/);
+    expect(screen.queryByText(/下次 ·|本次 ·/)).toBeNull();
     expect(screen.getByRole("button", { name: "开始采集" })).toBeEnabled();
-    fireEvent.mouseOver(summary);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    const status = screen.getByRole("button", { name: "扫描完成" });
+    fireEvent.click(status);
+    const times = await screen.findByRole("region", { name: "采集时间详情" });
+    expect(times.lastElementChild).toHaveTextContent(
       `本次 · 快速 · ${task.options.max_seconds}s 上限`,
     );
-    fireEvent.mouseLeave(summary);
+    expect(times).not.toHaveTextContent("200s");
+    fireEvent.click(status);
     await openHistory();
-    expect(summary).toHaveTextContent(/下次 · 自行交互 · 200s 上限/);
+    expect(screen.getByRole("radio", { name: "自行交互" })).toBeChecked();
     fireEvent.change(screen.getByRole("textbox", { name: "要分析的网站" }), {
       target: { value: "example.com" },
     });
@@ -335,7 +361,7 @@ describe("重置工作区", () => {
       "",
     );
     expect(screen.getByRole("radio", { name: "自行交互" })).toBeChecked();
-    expect(summary).toHaveTextContent(/下次 · 自行交互 · 200s 上限/);
+    expect(screen.queryByText(/下次 ·|本次 ·/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "软件设置" }));
     expect(
       await screen.findByRole("button", { name: "扫描配置" }),
@@ -930,7 +956,8 @@ it("在软件设置切换各模式参数，从标题栏单独打开网络诊断"
   const modeHint = await screen.findByText(/加载一个页面，短暂观察/);
   const settings = await screen.findByRole("button", { name: "软件设置" });
   const networkButton = screen.getByRole("button", { name: "网络诊断" });
-  expect(networkButton.nextElementSibling).toBe(settings);
+  const actions = within(screen.getByRole("banner")).getAllByRole("button");
+  expect(actions[actions.indexOf(networkButton) + 1]).toBe(settings);
   fireEvent.click(settings);
   const config = await screen.findByRole("dialog", { name: "软件设置" });
   await waitFor(() => expect(modeHint).not.toBeInTheDocument());
@@ -1049,6 +1076,8 @@ describe("软件设置分区", () => {
     await waitFor(() => expect(timer).toHaveFocus());
     fireEvent.change(timer, { target: { value: "90" } });
     click("数据与日志");
+    expect(panel.queryByRole("button", { name: "打开数据目录" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "打开导出目录" })).toBeNull();
     const limit = panel.getByRole("textbox", {
       name: "每个新任务保留的日志条数",
     });
@@ -1064,6 +1093,11 @@ describe("软件设置分区", () => {
     );
     expect(timer).toHaveValue("90");
     fireEvent.change(limit, { target: { value: "0" } });
+    fireEvent.mouseDown(panel.getByRole("combobox", { name: "默认导出格式" }));
+    fireEvent.click(await screen.findByRole("option", { name: "纯域名 TXT" }));
+    expect(
+      panel.getByRole("textbox", { name: "策略组名称" }),
+    ).toHaveAccessibleDescription("仅用于 Clash / Mihomo YAML");
     fireEvent.change(panel.getByRole("textbox", { name: "策略组名称" }), {
       target: { value: "TEST" },
     });
@@ -1078,6 +1112,7 @@ describe("软件设置分区", () => {
         "PUT",
         expect.objectContaining({
           policy: "TEST",
+          export_format: "domains",
           task_event_limit: 0,
           scan: expect.objectContaining({ max_seconds: 90 }),
         }),
